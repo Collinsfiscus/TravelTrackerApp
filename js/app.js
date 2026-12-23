@@ -111,6 +111,7 @@ $('#scrim').addEventListener('click', closeSheet);
 $('#sheet-back').addEventListener('click', () => backFn && backFn());
 $('#fab').addEventListener('click', () => show(V.addCity));
 $('#trip-chip').addEventListener('click', () => { setTab('trips'); show(V.tripPicker); });
+$('#btn-settings').addEventListener('click', () => { setTab('data'); show(V.settingsHome); });
 
 $('#btn-spin').addEventListener('click', (e) => {
   const on = Gl.setSpin(!Gl.isSpinning());
@@ -279,19 +280,35 @@ const ACTIONS = {
     }
   },
 
-  'toggle-roads': () => {
-    state.settings.roadRoutes = state.settings.roadRoutes === false;
-    S.save();
-    toast(state.settings.roadRoutes ? 'Car legs will follow roads' : 'Car legs draw straight');
+  'open-settings': () => show(V.settingsHome),
+
+  'set-toggle': (b) => {
+    const key = b.dataset.key;
+    const now = state.settings[key] === false ? true : !state.settings[key];
+    S.setSetting(key, now);
+    if (key === 'roadRoutes') toast(now ? 'Car legs will follow roads' : 'Car legs draw straight');
     paint();
-    show(V.dataHome);
+    show(V.settingsHome);
+  },
+
+  'set-units': (b) => {
+    S.setSetting('units', b.dataset.v);
+    toast(b.dataset.v === 'mi' ? 'Showing miles' : 'Showing kilometres');
+    show(V.settingsHome);
+  },
+
+  'reset-display': () => {
+    S.resetDisplay();
+    toast('Globe reset to defaults');
+    paint();
+    show(V.settingsHome);
   },
 
   'clear-routes': () => {
     Routes.clearRoutes();
     toast('Cached routes cleared');
     paint();
-    show(V.dataHome);
+    show(V.settingsHome);
   },
 
   'clear-all': async () => {
@@ -389,7 +406,7 @@ function onStopTap(stopId) {
 }
 
 function onLegTap(leg) {
-  toast(`${leg.from.city} → ${leg.to.city} · ${S.MODES[leg.mode].label} · ${V.fmtKm(leg.km)} km`);
+  toast(`${leg.from.city} → ${leg.to.city} · ${S.MODES[leg.mode].label} · ${V.dist(leg.km)}${leg.onRoad ? ' by road' : ''}`);
 }
 
 // US cities logged before state codes existed have no state on them, so they

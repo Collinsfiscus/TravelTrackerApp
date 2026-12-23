@@ -20,6 +20,19 @@ export const MODE_KEYS = Object.keys(MODES);
 
 export const COST_CATEGORIES = ['Airfare', 'Lodging', 'Food & drink', 'Local transport', 'Activities', 'Gear', 'Other'];
 
+// Everything adjustable from the Settings screen, with its default.
+export const DEFAULTS = {
+  currency: 'USD',
+  units: 'km',          // 'km' | 'mi'
+  roadRoutes: true,     // follow real roads for car legs
+  lineWidth: 1,         // multiplier on leg thickness, 0.4 – 2.5
+  regionHeight: 0.012,  // how far visited countries/states lift off the globe
+  pinSize: 1,           // multiplier on city dots
+  terrain: false,       // shaded relief on the globe
+  labels: true,         // city names on the active trip
+  grid: true            // graticule lines
+};
+
 export const TRIP_COLORS = ['#4fd1c5', '#f0883e', '#58a6ff', '#f2545b', '#a371f7', '#3fb950', '#ffd166', '#ff8fab', '#7dd3fc', '#c0caf5'];
 
 // --------------------------------------------------------------- state ----
@@ -28,7 +41,7 @@ export const state = {
   stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
   costs: [],          // {id,tripId,category,amount}
   activeTripId: null, // null = show everything
-  settings: { currency: 'USD', roadRoutes: true }
+  settings: { ...DEFAULTS }
 };
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
@@ -54,7 +67,7 @@ export function load() {
     state.stops = d.stops || [];
     state.costs = d.costs || [];
     state.activeTripId = d.activeTripId ?? null;
-    state.settings = Object.assign({ currency: 'USD', roadRoutes: true }, d.settings || {});
+    state.settings = Object.assign({ ...DEFAULTS }, d.settings || {});
     // drop a stale active id
     if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
     return true;
@@ -410,6 +423,30 @@ export function importCSV(text, mode = 'replace') {
   touch();
   return { trips: trips.length, stops: keptStops.length, costs: keptCosts.length };
 }
+
+/** Change one display setting and persist it. */
+export function setSetting(key, value) {
+  state.settings[key] = value;
+  touch();
+}
+
+/** Reset only the look-and-feel settings, leaving currency and units alone. */
+export function resetDisplay() {
+  ['lineWidth', 'regionHeight', 'pinSize', 'terrain', 'labels', 'grid']
+    .forEach(k => { state.settings[k] = DEFAULTS[k]; });
+  touch();
+}
+
+// ----------------------------------------------------------------- units ---
+const MI_PER_KM = 0.621371;
+
+/** A distance in the user's chosen unit: { n, unit }. */
+export function toUnits(km) {
+  return state.settings.units === 'mi'
+    ? { n: km * MI_PER_KM, unit: 'mi' }
+    : { n: km, unit: 'km' };
+}
+export const unitLabel = () => (state.settings.units === 'mi' ? 'mi' : 'km');
 
 export function clearAll() {
   state.trips = []; state.stops = []; state.costs = []; state.activeTripId = null;

@@ -65,6 +65,8 @@ order you entered it.
   code, so this happens automatically.
 - Pick **All trips** in the top-left chip to overlay every trip at once, or a
   single trip to highlight it and dim the rest.
+- Adjustable from Settings: line thickness, how far countries lift off the
+  globe, dot size, terrain relief, labels and grid.
 - Legs are colour-coded by transport and drawn statically — nothing animates.
   Flights arc high, trains and cars hug the ground, boats sit in between, and
   each leg ends in an arrowhead so you can see which way you went.
@@ -99,6 +101,57 @@ The **Dash** tab is the read-only view of everything you've logged:
   1,000 km. Per-day only appears once trips have dates on them.
 
 ---
+
+## Settings
+
+The gear in the top bar. Everything here is a display choice — none of it
+touches your logged data.
+
+| | |
+|---|---|
+| **Units** | Kilometres or miles. Distances are stored in km and converted on the way out, so switching back and forth is lossless. |
+| **Currency** | What costs are shown in. |
+| **Travel line thickness** | 40–250%. Thin lines read better on a crowded map, thick ones on a phone. |
+| **Visited country height** | How far a filled country lifts off the globe, from flush (*Flat*) to about three times the default. Turn it down if the fills jump out at you. |
+| **City dot size** | 50–220%. |
+| **Terrain relief** | Shaded mountains and ocean trenches across the whole globe. |
+| **City names** | The label beside each dot on the trip you are viewing. |
+| **Grid lines** | Latitude and longitude. |
+| **Follow real roads** | Road routing for car legs — see below. |
+
+Sliders preview live as you drag, so you can see the globe change behind the
+sheet. **Reset the globe to defaults** puts the look back without touching your
+units or currency.
+
+Terrain relief is a second pre-shaded base texture rather than a bump map. A
+bump map only shows up under a directional light, and any light strong enough
+to rake the relief also carves a day/night terminator across the globe. Baking
+the hillshade in keeps the lighting flat and even, makes the relief read from
+every angle, and costs no extra draw calls.
+
+## Countries and their territories
+
+A country's outline normally comes as one shape, so France arrives with
+Réunion, Mayotte, Guadeloupe, Martinique and French Guiana attached. Logging
+Paris would light up a patch of the Indian Ocean and two Caribbean islands.
+
+Rather than guess by distance — which would also chop up Greece — the build
+asks the bundled city list: for each disconnected piece of a country, which
+country code do the cities on it actually carry? Where the data already treats
+a territory as its own place, we follow it. Where it does not, the piece stays
+put. So:
+
+- **Split off:** French Guiana, Guadeloupe, Martinique, Mayotte, Réunion,
+  Svalbard, Bonaire, Christmas Island.
+- **Left alone:** every Greek island, Corsica, the Balearics, the Canaries,
+  Madeira, the Azores, the Scottish isles — all of which share their parent's
+  country code.
+
+Each split-off territory then counts as its own entry in the dashboard, which
+is how most travel trackers treat them.
+
+Two inhabited places still have no shape to fill: Gibraltar and the Cocos
+Islands. You can log a city in either; it just will not colour anything in.
 
 ## Driving routes
 
@@ -191,6 +244,8 @@ files.)
 | `js/globe.js`            | everything drawn on the globe                                  |
 | `js/views.js`            | each screen in the bottom sheet                                |
 | `js/routes.js`           | road routing for car legs, with the on-device cache            |
+| `assets/world.png`       | the baked flat base globe                                      |
+| `assets/world-relief.jpg`| the same globe with a hillshade baked in, for Terrain relief   |
 | `js/app.js`              | bootstrap, sheet plumbing, click handling                      |
 | `sw.js`                  | offline caching                                                |
 | `data/cities.txt`        | 34,304 cities over 15,000 people (GeoNames), with state codes  |

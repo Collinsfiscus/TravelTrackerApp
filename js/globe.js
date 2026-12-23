@@ -31,11 +31,11 @@ export function initGlobe(el, geojson, h = {}) {
     .showAtmosphere(true)
     .atmosphereColor('#3a6ea5')
     .atmosphereAltitude(0.17)
-    .showGraticules(true)
+    .showGraticules(true)  // toggled from settings
 
     // --- visited countries and states ------------------------------------
     .polygonsData([])
-    .polygonAltitude(0.012)
+    .polygonAltitude(() => regionH())
     .polygonCapColor(d => d.__cap)
     .polygonSideColor(d => d.__side)
     .polygonStrokeColor(d => d.__line)
@@ -70,7 +70,7 @@ export function initGlobe(el, geojson, h = {}) {
     .pathPointLng(p => p[0])
     .pathColor('color')
     .pathStroke(d => d.stroke)
-    .pathPointAlt(0.019)
+    .pathPointAlt(0.019)   // re-set from settings on every render
     .pathTransitionDuration(0)
     .onPathClick(d => hooks.onLeg && hooks.onLeg(d.legRef))
 
@@ -82,7 +82,7 @@ export function initGlobe(el, geojson, h = {}) {
     .labelDotRadius(0)
     .labelColor('color')
     .labelResolution(2)
-    .labelAltitude(0.03)
+    .labelAltitude(0.03)   // re-set from settings on every render
 
     // --- arrival pulse ---------------------------------------------------
     .ringsData([])
@@ -120,6 +120,38 @@ export function initGlobe(el, geojson, h = {}) {
   resize();
   window.addEventListener('resize', resize);
   return globe;
+}
+
+/** Lift of the visited-country fill, from settings. */
+const regionH = () => {
+  const v = state.settings.regionHeight;
+  return typeof v === 'number' ? v : 0.012;
+};
+
+/*
+ * Terrain relief is a second, pre-shaded base texture rather than a bump map.
+ * A bump map only shows up under a directional light, and any light strong
+ * enough to rake the relief also carves a day/night terminator across the
+ * globe. Baking a hillshade in means the lighting stays flat and even, the
+ * relief reads from every angle, and it costs no extra draw calls.
+ */
+let lastTerrain = null, lastGrid = null;
+
+/** Push the look-and-feel settings into the renderer. */
+export function applyDisplay() {
+  if (!globe) return;
+  const st = state.settings;
+  const terrain = !!st.terrain;
+  if (terrain !== lastTerrain) {
+    lastTerrain = terrain;
+    globe.globeImageUrl(terrain ? 'assets/world-relief.jpg' : 'assets/world.png');
+  }
+  const grid = st.grid !== false;
+  if (grid !== lastGrid) { lastGrid = grid; globe.showGraticules(grid); }
+
+  // keep routes clear of the fill however tall the user makes it
+  globe.pathPointAlt(regionH() + 0.007);
+  globe.polygonAltitude(() => regionH());
 }
 
 export const regionKey = (p) => p.adm1 ? p.iso + '-' + p.adm1 : p.iso;
@@ -163,7 +195,7 @@ function project(lat, lon, brng, km) {
  * Two short barbs at the destination, forming a V that points the way you
  * travelled. Drawn as ordinary arcs, so there is nothing to animate.
  */
-function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke) {
+function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt) {
   const back = bearing(toLat, toLon, fromLat, fromLon);   // points back down the leg
   const gap = 2 * Math.asin(Math.min(1, Math.sqrt(
     Math.sin((toLat - fromLat) * D2R / 2) ** 2 +
@@ -172,7 +204,7 @@ function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke) {
   return [back - 26, back + 26].map(b => {
     const [la, lo] = project(toLat, toLon, b, len);
     return { startLat: la, startLng: lo, endLat: toLat, endLng: toLon,
-             colors: [colour, colour], alt: 0.021, stroke: stroke * 0.85,
+             colors: [colour, colour], alt, stroke: stroke * 0.85,
              dash: [1, 0], isBarb: true };
   });
 }
@@ -193,6 +225,13 @@ const lighten = (hex, k, a = 1) => {
 
 export function render({ pulseAt = null } = {}) {
   if (!globe) return;
+  applyDisplay();
+
+  const st = state.settings;
+  const W = typeof st.lineWidth === 'number' ? st.lineWidth : 1;   // leg thickness
+  const PS = typeof st.pinSize === 'number' ? st.pinSize : 1;      // dot size
+  const baseAlt = regionH();
+  const overAlt = baseAlt + 0.009;                                 // just clear of the fill
   const act = activeTrip();
   const visited = visitedRegions();      // key -> {cities:Set, trips:Set}
 
@@ -256,12 +295,14 @@ export function render({ pulseAt = null } = {}) {
   const pts = [...places.values()].map(p => ({
     lat: p.lat, lng: p.lon,
     color: p.dim ? rgba(p.color, 0.3) : p.color,
-    alt: 0.016,
-    radius: Math.min(0.4, 0.22 + 0.05 * (p.visits - 1)),
+    alt: baseAlt + 0.004,
+    radius: Math.min(0.4, 0.22 + 0.05 * (p.visits - 1)) * PS,
     stopId: p.stopId
   }));
 
-  if (act) {
+  const showLabels = st.labels !== false;
+
+  if (act && showLabels) {
     [...places.values()].forEach(p => {
       if (!p.dim) labels.push({ lat: p.lat, lng: p.lon, text: p.city, color: rgba(p.color, 0.92) });
     });
@@ -274,7 +315,7 @@ export function render({ pulseAt = null } = {}) {
     tripLegs(t.id).forEach(leg => {
       allLegs.push(leg);
       const m = MODES[leg.mode] || MODES.other;
-      const stroke = dim ? 0.22 : 0.4;
+      const stroke = (dim ? 0.22 : 0.4) * W;
       const tip = dim ? rgba(m.color, 0.3) : lighten(m.color, 0.35);
       const road = state.settings.roadRoutes !== false && leg.mode === 'car' ? Routes.routeFor(leg) : null;
 
@@ -282,25 +323,26 @@ export function render({ pulseAt = null } = {}) {
         // follow the actual roads instead of cutting across country
         // dark casing under a bright core, so the road reads over a filled state
         paths.push({ pts: road.pts, color: `rgba(8,11,17,${dim ? 0.4 : 0.75})`,
-                     stroke: dim ? 0.26 : 0.42, legRef: leg });
+                     stroke: (dim ? 0.26 : 0.42) * W, legRef: leg });
         paths.push({ pts: road.pts, color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.45),
-                     stroke: dim ? 0.14 : 0.28, legRef: leg });
+                     stroke: (dim ? 0.14 : 0.28) * W, legRef: leg });
         const tail = road.pts[road.pts.length - 2] || road.pts[0];
-        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke));
+        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke, overAlt));
       } else {
         const frac = Math.min(1, leg.km / 20015);        // 1 = halfway round the world
         arcs.push({
           startLat: leg.from.lat, startLng: leg.from.lon,
           endLat: leg.to.lat, endLng: leg.to.lon,
           colors: [rgba(m.color, dim ? 0.12 : 0.45), tip],
-          alt: m.altBase + m.altScale * frac,
+          alt: Math.max(m.altBase, overAlt) + m.altScale * frac,
           stroke, dash: m.dash, legRef: leg
         });
-        arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke));
+        arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke, overAlt));
       }
     });
   });
 
+  globe.labelAltitude(baseAlt + 0.018);
   globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);
 
   if (state.settings.roadRoutes !== false) Routes.ensureRoutes(allLegs);

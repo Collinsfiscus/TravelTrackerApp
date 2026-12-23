@@ -19,7 +19,14 @@ const MODE_ICON = {
 };
 export const modeIcon = (m) => MODE_ICON[m] || MODE_ICON.other;
 
-const fmtKm = (km) => km >= 1000 ? Math.round(km).toLocaleString() : km.toFixed(0);
+// All distances are held in km and converted on the way out, so switching
+// units never touches the stored data.
+const fmtNum = (n) => n >= 1000 ? Math.round(n).toLocaleString() : n.toFixed(0);
+/** Bare number in the chosen unit, for when the unit is written separately. */
+const fmtKm = (km) => fmtNum(S.toUnits(km).n);
+/** Number plus unit, e.g. "1,284 mi". */
+const dist = (km) => { const u = S.toUnits(km); return fmtNum(u.n) + ' ' + u.unit; };
+const unit = () => S.unitLabel();
 const money = (n) => (state.settings.currency === 'USD' ? '$' : state.settings.currency + ' ') +
   Math.round(n).toLocaleString();
 const fmtDate = (d) => {
@@ -42,7 +49,7 @@ export function tripPicker() {
     return `<button class="row-card ${state.activeTripId === t.id ? 'active' : ''}" data-act="pick-trip" data-id="${t.id}">
       <span class="lead" style="background:${t.color}22;color:${t.color}">●</span>
       <span class="mid"><span class="t">${h(t.name)}</span>
-        <span class="s">${n} ${n === 1 ? 'city' : 'cities'}${n ? ' · ' + fmtKm(S.tripLegs(t.id).reduce((a, l) => a + l.km, 0)) + ' km' : ''}</span></span>
+        <span class="s">${n} ${n === 1 ? 'city' : 'cities'}${n ? ' · ' + dist(S.tripLegs(t.id).reduce((a, l) => a + l.km, 0)) : ''}</span></span>
       <span class="end">›</span></button>`;
   }).join('');
 
@@ -133,7 +140,7 @@ export function confirmCity(city, tripId) {
     </div>
 
     <div class="field">
-      <label>${prev ? `How did you get here from ${h(prev.city)}? · ${fmtKm(km)} km` : 'How did you get there?'}</label>
+      <label>${prev ? `How did you get here from ${h(prev.city)}? · ${dist(km)} km` : 'How did you get there?'}</label>
       <div class="modes" id="mode-pick">
         ${MODE_KEYS.map(m => `<button class="mode" data-mode="${m}" data-act="set-mode" aria-pressed="${m === lastMode}">
           ${modeIcon(m)}<span>${MODES[m].label}</span></button>`).join('')}
@@ -197,7 +204,7 @@ export function tripDetail(id) {
     const sub = [
       G.countryName(s.cc),
       s.date ? fmtDate(s.date) : null,
-      leg ? fmtKm(leg.km) + ' km' + (leg.onRoad ? ' by road' : '') : null
+      leg ? dist(leg.km) + (leg.onRoad ? ' by road' : '') : null
     ].filter(Boolean).join(' · ');
     // Dates drive the order, so the arrows only make sense on undated cities.
     const arrows = s.date ? `<span class="pin-date" title="Ordered by its date">📅</span>` : `
@@ -218,7 +225,7 @@ export function tripDetail(id) {
     <div class="stat-grid" style="margin-bottom:4px">
       <div class="stat"><div class="n">${stops.length}</div><div class="l">CITIES</div></div>
       <div class="stat"><div class="n">${ccs.size}</div><div class="l">COUNTRIES</div></div>
-      <div class="stat"><div class="n">${fmtKm(km)}</div><div class="l">KILOMETRES</div></div>
+      <div class="stat"><div class="n">${fmtKm(km)}</div><div class="l">${unit() === 'mi' ? 'MILES' : 'KILOMETRES'}</div></div>
       <div class="stat"><div class="n">${total ? money(total) : '—'}</div><div class="l">SPENT</div></div>
     </div>
 
@@ -294,7 +301,7 @@ export function tripsList() {
     return `<button class="row-card" data-act="open-trip" data-id="${t.id}">
       <span class="lead" style="background:${t.color}22;color:${t.color}">●</span>
       <span class="mid"><span class="t">${h(t.name)}</span>
-        <span class="s">${stops.length} cities · ${fmtKm(km)} km${span.length ? ' · ' + fmtDate(span[0]) : ''}</span></span>
+        <span class="s">${stops.length} cities · ${dist(km)} km${span.length ? ' · ' + fmtDate(span[0]) : ''}</span></span>
       <span class="end">›</span></button>`;
   }).join('');
   sheet.open('Trips', rows + `
@@ -472,8 +479,8 @@ export function stats() {
 
     <div class="sect-label">Distance</div>
     <div class="stat-grid">
-      <div class="stat"><div class="n">${fmtKm(a.totalKm)}</div><div class="l">KILOMETRES</div>
-        <div class="sub">${Math.round(a.totalKm * 0.621).toLocaleString()} miles</div></div>
+      <div class="stat"><div class="n">${fmtKm(a.totalKm)}</div><div class="l">${unit() === 'mi' ? 'MILES' : 'KILOMETRES'}</div>
+        <div class="sub">${unit() === 'mi' ? fmtNum(a.totalKm) + ' km' : fmtNum(a.totalKm * 0.621371) + ' mi'}</div></div>
       <div class="stat"><div class="n">${(a.totalKm / EQUATOR_KM).toFixed(2)}×</div><div class="l">AROUND THE EQUATOR</div></div>
     </div>
     <div class="bars" style="margin-top:12px">
@@ -481,7 +488,7 @@ export function stats() {
         <div class="bar-row">
           <span style="color:${MODES[m].color};font-weight:600">${MODES[m].label}</span>
           <span class="bar-track"><span class="bar-fill" style="width:${a.byMode[m].km / maxMode * 100}%;background:${MODES[m].color}"></span></span>
-          <span class="bar-val">${fmtKm(a.byMode[m].km)} km</span>
+          <span class="bar-val">${dist(a.byMode[m].km)}</span>
         </div>`).join('') || '<div class="tiny muted">Add a second city to a trip to measure a leg.</div>'}
     </div>
 
@@ -503,21 +510,21 @@ export function stats() {
 
     <div class="sect-label">Records</div>
     <div class="records">
-      ${a.longestLeg ? rec('Longest single leg', fmtKm(a.longestLeg.km) + ' km',
+      ${a.longestLeg ? rec('Longest single leg', dist(a.longestLeg.km),
           `${h(a.longestLeg.from.city)} → ${h(a.longestLeg.to.city)} by ${MODES[a.longestLeg.mode].label.toLowerCase()}`) : ''}
-      ${a.far ? rec('Furthest two apart', fmtKm(a.far.km) + ' km', `${h(a.far.a.city)} and ${h(a.far.b.city)}`) : ''}
+      ${a.far ? rec('Furthest two apart', dist(a.far.km), `${h(a.far.a.city)} and ${h(a.far.b.city)}`) : ''}
       ${rec('Furthest north', h(a.north.city), a.north.lat.toFixed(1) + '° N')}
       ${rec('Furthest south', h(a.south.city), (a.south.lat < 0 ? Math.abs(a.south.lat).toFixed(1) + '° S' : a.south.lat.toFixed(1) + '° N'))}
       ${a.lonSpan ? rec('Longitude spanned', Math.round(a.lonSpan) + '°', `roughly ${Math.max(1, Math.round(a.lonSpan / 15))} time zones`) : ''}
       ${a.favMode ? rec('Most used transport', MODES[a.favMode].label, `${a.byMode[a.favMode].n} ${a.byMode[a.favMode].n === 1 ? 'leg' : 'legs'}`) : ''}
-      ${a.legs.length ? rec('Average leg', fmtKm(a.totalKm / a.legs.length) + ' km', `${a.legs.length} ${a.legs.length === 1 ? 'leg' : 'legs'} logged`) : ''}
+      ${a.legs.length ? rec('Average leg', dist(a.totalKm / a.legs.length), `${a.legs.length} ${a.legs.length === 1 ? 'leg' : 'legs'} logged`) : ''}
     </div>
 
     <div class="sect-label">For scale</div>
     <div class="records">
-      ${rec('Towards the Moon', (a.totalKm / MOON_KM * 100).toFixed(1) + '%', `${fmtKm(MOON_KM - a.totalKm)} km left to go`)}
+      ${rec('Towards the Moon', (a.totalKm / MOON_KM * 100).toFixed(1) + '%', `${dist(MOON_KM - a.totalKm)} left to go`)}
       ${rec('New York to LA', (a.totalKm / NY_LA_KM).toFixed(1) + '×', 'driving coast to coast')}
-      ${rec('Round the equator', (a.totalKm / EQUATOR_KM).toFixed(2) + '×', fmtKm(EQUATOR_KM) + ' km a lap')}
+      ${rec('Round the equator', (a.totalKm / EQUATOR_KM).toFixed(2) + '×', dist(EQUATOR_KM) + ' a lap')}
       ${a.totalDays ? rec('Time away', (a.totalDays / 365).toFixed(2) + ' years', 'added up across every logged trip') : ''}
     </div>
 
@@ -536,14 +543,95 @@ export function stats() {
       ${rec('Per trip', money(a.grand / costed.length), `${costed.length} ${costed.length === 1 ? 'trip' : 'trips'} with costs`)}
       ${rec('Per city', money(a.grand / a.cities.size), `${a.cities.size} cities`)}
       ${a.costedDays ? rec('Per day', money(a.grand / a.costedDays), `over ${a.costedDays} dated days`) : ''}
-      ${a.totalKm ? rec('Per 1,000 km', money(a.grand / (a.totalKm / 1000)), 'travelled') : ''}
+      ${a.totalKm ? rec('Per 1,000 ' + unit(), money(a.grand / (S.toUnits(a.totalKm).n / 1000)), 'travelled') : ''}
     </div>
     ${a.costedDays ? '' : '<div class="note">Add dates to your trips and this will also show cost per day — the most useful number for sizing up the next one.</div>'}
     ` : `<div class="sect-label">Spending</div><div class="tiny muted">No costs logged yet — add them from the Costs tab to compare trips.</div>`}
   `);
 }
 
+// =============================================================== settings ==
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'CHF', 'SEK', 'NZD', 'MXN'];
+
+const toggleRow = (key, title, sub, on) => `
+  <button class="set-row" data-act="set-toggle" data-key="${key}">
+    <span class="mid"><span class="t">${title}</span><span class="s">${sub}</span></span>
+    <span class="switch" aria-pressed="${!!on}"></span>
+  </button>`;
+
+const sliderRow = (key, title, value, min, max, step, format, hint) => `
+  <div class="slider">
+    <div class="head"><b>${title}</b><span id="v-${key}">${format(value)}</span></div>
+    <input type="range" class="set-range" data-key="${key}" data-fmt="${key}"
+           min="${min}" max="${max}" step="${step}" value="${value}">
+    <div class="hint">${hint}</div>
+  </div>`;
+
+export function settingsHome() {
+  const st = state.settings;
+  const pct = (v) => Math.round(v * 100) + '%';
+  const lift = (v) => v <= 0.0005 ? 'Flat' : Math.round(v / S.DEFAULTS.regionHeight * 100) + '%';
+
+  sheet.open('Settings', `
+    <div class="sect-label">Units</div>
+    <div class="seg" id="unit-seg">
+      <button data-act="set-units" data-v="km" aria-pressed="${st.units !== 'mi'}">Kilometres</button>
+      <button data-act="set-units" data-v="mi" aria-pressed="${st.units === 'mi'}">Miles</button>
+    </div>
+    <div class="hint" style="margin-top:7px">Distances are stored in kilometres and converted for display, so switching back and forth never changes your data.</div>
+
+    <div class="field" style="margin-top:16px">
+      <label>Currency for costs</label>
+      <select id="currency">
+        ${CURRENCIES.map(c => `<option ${st.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="sect-label">The globe</div>
+    ${sliderRow('lineWidth', 'Travel line thickness', st.lineWidth, 0.4, 2.5, 0.1, pct,
+      'How heavy the plane, car, train and boat lines are drawn.')}
+    ${sliderRow('regionHeight', 'Visited country height', st.regionHeight, 0, 0.04, 0.002, lift,
+      'How far a visited country or state lifts off the globe. Set it to Flat and the fill sits flush with the surface.')}
+    ${sliderRow('pinSize', 'City dot size', st.pinSize, 0.5, 2.2, 0.1, pct,
+      'The size of the dot marking each place you have been.')}
+
+    ${toggleRow('terrain', 'Terrain relief', 'Shades mountains and ocean trenches across the whole globe. Costs nothing to draw, but brightens one side like real sunlight.', st.terrain)}
+    ${toggleRow('labels', 'City names', 'Show the name next to each dot on the trip you are viewing.', st.labels !== false)}
+    ${toggleRow('grid', 'Grid lines', 'The faint lines of latitude and longitude.', st.grid !== false)}
+
+    <div class="btn-row"><button class="btn sec" data-act="reset-display">Reset the globe to defaults</button></div>
+
+    <div class="sect-label">Travel</div>
+    ${toggleRow('roadRoutes', 'Follow real roads for car legs',
+      st.roadRoutes !== false
+        ? `On · ${Routes.routeCount()} routes cached. Car distances are real road distances.`
+        : 'Off · car legs draw straight, and use straight-line distance.',
+      st.roadRoutes !== false)}
+    <div class="hint">Looks the drive up once on a public OpenStreetMap routing server and keeps it on this device. Only the two end points of a car leg are sent. Flights, trains and boats always draw direct.</div>
+    ${Routes.routeCount() ? `<div class="btn-row"><button class="btn sec" data-act="clear-routes">Forget cached routes</button></div>` : ''}
+  `);
+
+  // live preview while dragging
+  document.querySelectorAll('.set-range').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const key = inp.dataset.key;
+      const v = parseFloat(inp.value);
+      state.settings[key] = v;
+      const out = document.getElementById('v-' + key);
+      if (out) out.textContent = key === 'regionHeight' ? lift(v) : pct(v);
+      Globe.render();
+    });
+    inp.addEventListener('change', () => S.save());
+  });
+
+  document.getElementById('currency').addEventListener('change', e => {
+    S.setSetting('currency', e.target.value);
+    sheet.toast('Currency set to ' + e.target.value);
+  });
+}
+
 // =================================================================== data ==
+
 export function dataHome() {
   const bytes = new Blob([S.toCSV()]).size;
   sheet.open('Data', `
@@ -553,29 +641,6 @@ export function dataHome() {
     <button class="btn" data-act="export-csv"><svg viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M5 21h14"/></svg>Export CSV${bytes ? ` · ${(bytes / 1024).toFixed(1)} KB` : ''}</button>
     <div class="btn-row"><button class="btn sec" data-act="import-csv"><svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 21h14"/></svg>Import CSV</button></div>
 
-    <div class="sect-label">Preferences</div>
-    <div class="field">
-      <label>Driving routes</label>
-      <button class="row-card" data-act="toggle-roads" style="margin:0">
-        <span class="lead">${state.settings.roadRoutes !== false ? '🛣️' : '📏'}</span>
-        <span class="mid"><span class="t">Follow real roads for car legs</span>
-          <span class="s">${state.settings.roadRoutes !== false
-            ? `On · ${Routes.routeCount()} routes cached on this device`
-            : 'Off · car legs draw as straight lines'}</span></span>
-        <span class="end" style="color:${state.settings.roadRoutes !== false ? 'var(--accent)' : 'var(--fg-faint)'};font-weight:700">
-          ${state.settings.roadRoutes !== false ? 'ON' : 'OFF'}</span>
-      </button>
-      <div class="note">Looks up the actual drive on a public OpenStreetMap routing server, so a leg follows the interstates instead of cutting straight across. Only the two end points of each car leg are sent, each leg is fetched once and then kept on the device, and distances switch to the real road distance. Flights, trains and boats always draw direct.</div>
-      ${Routes.routeCount() ? `<button class="btn sec" data-act="clear-routes" style="margin-top:10px">Forget cached routes</button>` : ''}
-    </div>
-    <div class="field">
-      <label>Currency for costs</label>
-      <select id="currency">
-        ${['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'CHF', 'SEK', 'NZD', 'MXN'].map(c =>
-          `<option ${state.settings.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
-      </select>
-    </div>
-
     <div class="sect-label">Right now</div>
     <div class="tiny muted">${state.trips.length} trips · ${state.stops.length} cities · ${S.visitedCountries().size} countries · ${state.costs.length} cost lines</div>
 
@@ -583,11 +648,6 @@ export function dataHome() {
     <button class="btn danger" data-act="clear-all">Erase everything</button>
     <div class="tiny muted" style="margin-top:10px;text-align:center">Export first — erasing cannot be undone.</div>
   `);
-  document.getElementById('currency').addEventListener('change', e => {
-    state.settings.currency = e.target.value;
-    S.save();
-    sheet.toast('Currency set to ' + e.target.value);
-  });
 }
 
 export function importChoice(text) {
@@ -600,7 +660,7 @@ export function importChoice(text) {
   sheet.setPending({ csv: text });
 }
 
-export const views = { tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
+export const views = { settingsHome, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
 export const setLastMode = (m) => { lastMode = m; localStorage.setItem('atlas.lastMode', m); };
 export const getLastMode = () => lastMode;
-export { money, fmtKm, fmtDate, today };
+export { money, fmtKm, dist, fmtDate, today };

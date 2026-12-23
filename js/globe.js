@@ -116,7 +116,7 @@ export function initGlobe(el, geojson, h = {}) {
     const b = bandFor(pov.altitude);
     if (b !== altBand) {
       altBand = b;
-      if (state.settings.trails) render();
+      render();
     }
   });
 
@@ -164,6 +164,9 @@ const bandFor = (alt) =>
   alt < 0.12 ? 0.12 : alt < 0.25 ? 0.25 : alt < 0.5 ? 0.5 :
   alt < 1.0 ? 1.0 : alt < 2.0 ? 2.0 : 3.2;
 const trailScale = () => Math.max(0.6, Math.min(10, altBand * 7));
+// Road routes get the same treatment, a little heavier: a drive across three
+// states is just as invisible at a fixed width as a trail is.
+const roadScale = () => Math.max(0.6, Math.min(9, altBand * 7));
 
 /** Push the look-and-feel settings into the renderer. */
 export function applyDisplay() {
@@ -245,7 +248,10 @@ const hex2rgb = (h) => {
 };
 const rgba = (hex, a) => { const [r, g, b] = hex2rgb(hex); return `rgba(${r},${g},${b},${a})`; };
 /** Mix a colour towards white, so a line stays readable on top of a filled country. */
-const lighten = (hex, k, a = 1) => {
+// Note the default alpha of 0.98, not 1. Three.js draws opaque meshes before
+// transparent ones, so a hair of transparency on the coloured core guarantees
+// it lands on top of its own opaque casing instead of fighting it for depth.
+const lighten = (hex, k, a = 0.98) => {
   const [r, g, b] = hex2rgb(hex);
   const m = (c) => Math.round(c + (255 - c) * k);
   return `rgba(${m(r)},${m(g)},${m(b)},${a})`;
@@ -350,10 +356,11 @@ export function render({ pulseAt = null } = {}) {
       if (road) {
         // follow the actual roads instead of cutting across country
         // dark casing under a bright core, so the road reads over a filled state
-        paths.push({ pts: road.pts, color: `rgba(8,11,17,${dim ? 0.4 : 0.75})`,
-                     stroke: (dim ? 0.38 : 0.62) * W, legRef: leg });
+        const RS = roadScale() * W;
+        paths.push({ pts: road.pts, color: dim ? 'rgba(8,11,17,0.4)' : 'rgb(8,11,17)',
+                     stroke: (dim ? 0.38 : 0.62) * RS, legRef: leg });
         paths.push({ pts: road.pts, color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.45),
-                     stroke: (dim ? 0.22 : 0.44) * W, legRef: leg });
+                     stroke: (dim ? 0.22 : 0.44) * RS, legRef: leg });
         const tail = road.pts[road.pts.length - 2] || road.pts[0];
         arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke, overAlt));
       } else {
@@ -380,7 +387,7 @@ export function render({ pulseAt = null } = {}) {
         const TS = trailScale() * W;
         // Only a walked section gets a casing. The rest are faint by design and
         // do not need to pop, and it halves the number of tubes on screen.
-        if (done) paths.push({ pts: sec.pts, color: 'rgba(8,11,17,0.8)',
+        if (done) paths.push({ pts: sec.pts, color: 'rgb(8,11,17)',
                                stroke: 0.6 * TS, secRef: sec, trailRef: t });
         paths.push({ pts: sec.pts,
                      color: done ? lighten(t.color, 0.35) : rgba(t.color, 0.62),

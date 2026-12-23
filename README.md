@@ -171,10 +171,12 @@ section ids, never as geometry, so the route data can be corrected upstream
 without disturbing what you have walked. It round-trips through the CSV as
 `section` and `summit` rows.
 
-The trail stroke tracks the zoom. A path's width is in world units, so a line
-that reads nicely over one state is a sub-pixel thread across the whole east
-coast; the width is recalculated in bands as you zoom rather than every frame,
-since changing it rebuilds the geometry.
+Trail and road stroke both track the zoom. A path's width is in world units,
+so a line that reads nicely over one state is a sub-pixel thread across the
+whole east coast — a three-state drive disappears just as a trail does. The
+width is recalculated in bands as you zoom rather than every frame, since
+changing it rebuilds the geometry. **Travel line thickness** in Settings scales
+on top of that.
 
 ## Countries and their territories
 

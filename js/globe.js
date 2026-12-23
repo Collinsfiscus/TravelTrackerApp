@@ -1,0 +1,351 @@
+// ---------------------------------------------------------------------------
+// The 3D globe.
+//
+// Performance note: globe.gl builds a separate mesh per polygon ring, and world
+// shapes contain thousands of tiny islands — drawing the whole world as
+// polygons cost ~4,700 draw calls a frame. So the blank grey world (land,
+// country borders, US state borders) is baked into one texture, and polygons
+// are used only for the places you have actually been. That is a couple of
+// dozen meshes instead of a couple of thousand.
+// ---------------------------------------------------------------------------
+import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces } from './store.js';
+import * as Routes from './routes.js';
+
+const OCEAN = '#0e141f';
+
+let globe = null;
+let regions = [];              // every country / US state shape
+let byKey = new Map();         // "FR" | "US-TX"  ->  feature
+let hooks = {};
+let spinning = false;
+let lastPolySig = null;        // so we only rebuild polygons when they change
+
+export function initGlobe(el, geojson, h = {}) {
+  hooks = h;
+  regions = geojson.features;
+  byKey = new Map(regions.map(f => [regionKey(f.properties), f]));
+
+  globe = Globe({ animateIn: true, rendererConfig: { antialias: true, powerPreference: 'high-performance' } })(el)
+    .backgroundColor('rgba(0,0,0,0)')
+    .globeImageUrl('assets/world.png')
+    .showAtmosphere(true)
+    .atmosphereColor('#3a6ea5')
+    .atmosphereAltitude(0.17)
+    .showGraticules(true)
+
+    // --- visited countries and states ------------------------------------
+    .polygonsData([])
+    .polygonAltitude(0.012)
+    .polygonCapColor(d => d.__cap)
+    .polygonSideColor(d => d.__side)
+    .polygonStrokeColor(d => d.__line)
+    .polygonsTransitionDuration(350)
+    .onPolygonClick(d => hooks.onRegion && hooks.onRegion(d.properties))
+
+    // --- city pins -------------------------------------------------------
+    .pointsData([])
+    .pointLat('lat').pointLng('lng')
+    .pointColor('color')
+    .pointAltitude(d => d.alt)
+    .pointRadius(d => d.radius)
+    .pointsMerge(false)
+    .pointsTransitionDuration(300)
+    .onPointClick(d => hooks.onStop && hooks.onStop(d.stopId))
+
+    // --- travel legs -----------------------------------------------------
+    .arcsData([])
+    .arcColor('colors')
+    .arcAltitude(d => d.alt)
+    .arcStroke(d => d.stroke)
+    .arcDashLength(d => d.dash[0])
+    .arcDashGap(d => d.dash[1])
+    .arcDashAnimateTime(0)
+    .arcsTransitionDuration(0)
+    .onArcClick(d => hooks.onLeg && hooks.onLeg(d.legRef))
+
+    // --- real road routes for car legs -----------------------------------
+    .pathsData([])
+    .pathPoints('pts')
+    .pathPointLat(p => p[1])
+    .pathPointLng(p => p[0])
+    .pathColor('color')
+    .pathStroke(d => d.stroke)
+    .pathPointAlt(0.019)
+    .pathTransitionDuration(0)
+    .onPathClick(d => hooks.onLeg && hooks.onLeg(d.legRef))
+
+    // --- labels ----------------------------------------------------------
+    .labelsData([])
+    .labelLat('lat').labelLng('lng')
+    .labelText('text')
+    .labelSize(0.42)
+    .labelDotRadius(0)
+    .labelColor('color')
+    .labelResolution(2)
+    .labelAltitude(0.03)
+
+    // --- arrival pulse ---------------------------------------------------
+    .ringsData([])
+    .ringLat('lat').ringLng('lng')
+    .ringColor(d => (t => `rgba(${d.rgb},${1 - t})`))
+    .ringMaxRadius(3.2)
+    .ringPropagationSpeed(1.6)
+    .ringRepeatPeriod(1100);
+
+  const mat = globe.globeMaterial();
+  mat.color.set('#ffffff');     // let the texture supply the colour
+  mat.shininess = 0;
+
+  // The texture is already flat-shaded, so light it evenly instead of letting
+  // a directional light plunge half the planet into darkness.
+  try {
+    globe.lights().forEach(l => { l.intensity = l.isAmbientLight ? 2.6 : 0.25; });
+  } catch (e) { /* older globe.gl — default lights are fine */ }
+
+  // A phone at devicePixelRatio 3 would render 9x the pixels for no visible
+  // gain. Cap it.
+  const r = globe.renderer();
+  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+
+  const c = globe.controls();
+  c.autoRotateSpeed = 0.32;
+  c.enableDamping = true;
+  c.dampingFactor = 0.12;
+  c.minDistance = 130;
+  c.maxDistance = 650;
+  c.rotateSpeed = 0.75;
+
+  globe.pointOfView({ lat: 22, lng: 6, altitude: 2.45 }, 0);
+  window.__globe = globe;       // handy for poking at the scene from the console
+  resize();
+  window.addEventListener('resize', resize);
+  return globe;
+}
+
+export const regionKey = (p) => p.adm1 ? p.iso + '-' + p.adm1 : p.iso;
+
+/** Every US state/DC we have a shape for, alphabetical — the dashboard grid. */
+export const usStates = () => regions
+  .filter(f => f.properties.iso === 'US' && f.properties.adm1)
+  .map(f => ({ code: f.properties.adm1, name: f.properties.name }))
+  .sort((a, b) => a.code.localeCompare(b.code));
+export const regionName = (key) => {
+  const f = byKey.get(key);
+  return f ? f.properties.name : key;
+};
+
+function resize() {
+  if (!globe) return;
+  globe.width(window.innerWidth).height(window.innerHeight);
+}
+
+// ------------------------------------------------- arrowhead geometry -----
+const R2D = 180 / Math.PI, D2R = Math.PI / 180, EARTH_KM = 6371;
+
+/** Compass bearing you'd set off on, going from a to b. */
+function bearing(aLat, aLon, bLat, bLon) {
+  const p1 = aLat * D2R, p2 = bLat * D2R, dl = (bLon - aLon) * D2R;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return (Math.atan2(y, x) * R2D + 360) % 360;
+}
+
+/** Where you end up setting off from (lat,lon) on `brng` for `km`. */
+function project(lat, lon, brng, km) {
+  const d = km / EARTH_KM, p1 = lat * D2R, l1 = lon * D2R, b = brng * D2R;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1),
+                             Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [p2 * R2D, ((l2 * R2D + 540) % 360) - 180];
+}
+
+/**
+ * Two short barbs at the destination, forming a V that points the way you
+ * travelled. Drawn as ordinary arcs, so there is nothing to animate.
+ */
+function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke) {
+  const back = bearing(toLat, toLon, fromLat, fromLon);   // points back down the leg
+  const gap = 2 * Math.asin(Math.min(1, Math.sqrt(
+    Math.sin((toLat - fromLat) * D2R / 2) ** 2 +
+    Math.cos(fromLat * D2R) * Math.cos(toLat * D2R) * Math.sin((toLon - fromLon) * D2R / 2) ** 2))) * EARTH_KM;
+  const len = Math.max(50, Math.min(500, gap * 0.09));
+  return [back - 26, back + 26].map(b => {
+    const [la, lo] = project(toLat, toLon, b, len);
+    return { startLat: la, startLng: lo, endLat: toLat, endLng: toLon,
+             colors: [colour, colour], alt: 0.021, stroke: stroke * 0.85,
+             dash: [1, 0], isBarb: true };
+  });
+}
+
+// ------------------------------------------------------------------ paint --
+const hex2rgb = (h) => {
+  const v = h.replace('#', '');
+  const n = parseInt(v.length === 3 ? v.split('').map(x => x + x).join('') : v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const rgba = (hex, a) => { const [r, g, b] = hex2rgb(hex); return `rgba(${r},${g},${b},${a})`; };
+/** Mix a colour towards white, so a line stays readable on top of a filled country. */
+const lighten = (hex, k, a = 1) => {
+  const [r, g, b] = hex2rgb(hex);
+  const m = (c) => Math.round(c + (255 - c) * k);
+  return `rgba(${m(r)},${m(g)},${m(b)},${a})`;
+};
+
+export function render({ pulseAt = null } = {}) {
+  if (!globe) return;
+  const act = activeTrip();
+  const visited = visitedRegions();      // key -> {cities:Set, trips:Set}
+
+  // which colour does each visited region get?
+  const colourOf = new Map();
+  state.trips.forEach(t => {
+    tripStops(t.id).forEach(s => {
+      const key = s.cc === 'US' && s.adm1 ? 'US-' + s.adm1 : s.cc;
+      if (!key) return;
+      if (act && act.id === t.id) colourOf.set(key, t.color);
+      else if (!colourOf.has(key)) colourOf.set(key, t.color);
+    });
+  });
+
+  const maxCities = Math.max(1, ...[...visited.values()].map(v => v.cities.size));
+  const polys = [];
+  const sig = [];
+
+  visited.forEach((info, key) => {
+    const f = byKey.get(key);
+    if (!f) return;                       // no shape for it (tiny island states)
+    const colour = colourOf.get(key) || '#4fd1c5';
+    const onActive = act ? info.trips.has(act.id) : true;
+    const depth = 0.26 + 0.32 * (info.cities.size / maxCities);
+    f.__cap  = rgba(colour, onActive ? depth : 0.17);
+    f.__side = rgba(colour, onActive ? 0.22 : 0.08);
+    f.__line = rgba(colour, onActive ? 0.85 : 0.4);
+    polys.push(f);
+    sig.push(key + f.__cap);
+  });
+
+  // only hand globe.gl new polygons when something actually changed
+  const nextSig = sig.sort().join('|');
+  if (nextSig !== lastPolySig) {
+    lastPolySig = nextSig;
+    globe.polygonsData(polys);
+  }
+
+  // --- pins, legs, labels ------------------------------------------------
+  const arcs = [], labels = [], paths = [];
+  const trips = act ? [act] : state.trips;
+
+  // One dot per place, not one per visit: a city you passed through twice, or
+  // that appears on two trips, is still one spot on the globe.
+  const places = new Map();
+  trips.forEach(t => {
+    const dim = act && act.id !== t.id;
+    uniquePlaces(tripStops(t.id)).forEach(pl => {
+      const key = pl.lat.toFixed(3) + ',' + pl.lon.toFixed(3);
+      const e = places.get(key);
+      if (e) {
+        e.visits += pl.visits;
+        if (!dim && e.dim) { e.dim = false; e.color = t.color; e.stopId = pl.stopId; }
+      } else {
+        places.set(key, { lat: pl.lat, lon: pl.lon, city: pl.city, stopId: pl.stopId,
+                          visits: pl.visits, color: t.color, dim });
+      }
+    });
+  });
+
+  const pts = [...places.values()].map(p => ({
+    lat: p.lat, lng: p.lon,
+    color: p.dim ? rgba(p.color, 0.3) : p.color,
+    alt: 0.016,
+    radius: Math.min(0.4, 0.22 + 0.05 * (p.visits - 1)),
+    stopId: p.stopId
+  }));
+
+  if (act) {
+    [...places.values()].forEach(p => {
+      if (!p.dim) labels.push({ lat: p.lat, lng: p.lon, text: p.city, color: rgba(p.color, 0.92) });
+    });
+  }
+
+  // --- legs --------------------------------------------------------------
+  const allLegs = [];
+  trips.forEach(t => {
+    const dim = act && act.id !== t.id;
+    tripLegs(t.id).forEach(leg => {
+      allLegs.push(leg);
+      const m = MODES[leg.mode] || MODES.other;
+      const stroke = dim ? 0.22 : 0.4;
+      const tip = dim ? rgba(m.color, 0.3) : lighten(m.color, 0.35);
+      const road = state.settings.roadRoutes !== false && leg.mode === 'car' ? Routes.routeFor(leg) : null;
+
+      if (road) {
+        // follow the actual roads instead of cutting across country
+        // dark casing under a bright core, so the road reads over a filled state
+        paths.push({ pts: road.pts, color: `rgba(8,11,17,${dim ? 0.4 : 0.75})`,
+                     stroke: dim ? 0.26 : 0.42, legRef: leg });
+        paths.push({ pts: road.pts, color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.45),
+                     stroke: dim ? 0.14 : 0.28, legRef: leg });
+        const tail = road.pts[road.pts.length - 2] || road.pts[0];
+        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke));
+      } else {
+        const frac = Math.min(1, leg.km / 20015);        // 1 = halfway round the world
+        arcs.push({
+          startLat: leg.from.lat, startLng: leg.from.lon,
+          endLat: leg.to.lat, endLng: leg.to.lon,
+          colors: [rgba(m.color, dim ? 0.12 : 0.45), tip],
+          alt: m.altBase + m.altScale * frac,
+          stroke, dash: m.dash, legRef: leg
+        });
+        arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke));
+      }
+    });
+  });
+
+  globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);
+
+  if (state.settings.roadRoutes !== false) Routes.ensureRoutes(allLegs);
+
+  if (pulseAt) {
+    const t = activeTrip();
+    globe.ringsData([{ lat: pulseAt.lat, lng: pulseAt.lon, rgb: hex2rgb(t ? t.color : '#4fd1c5').join(',') }]);
+    setTimeout(() => globe && globe.ringsData([]), 3400);
+  }
+}
+
+// ----------------------------------------------------------------- camera --
+export function flyTo(lat, lon, altitude = 1.5, ms = 900) {
+  globe && globe.pointOfView({ lat, lng: lon, altitude }, ms);
+}
+
+export function fitTo(stops, ms = 1000) {
+  if (!globe || !stops.length) return;
+  if (stops.length === 1) return flyTo(stops[0].lat, stops[0].lon, 1.1, ms);
+
+  // average direction on the sphere, so trips crossing the date line behave
+  let x = 0, y = 0, z = 0;
+  const r = Math.PI / 180;
+  stops.forEach(s => {
+    const la = s.lat * r, lo = s.lon * r;
+    x += Math.cos(la) * Math.cos(lo); y += Math.cos(la) * Math.sin(lo); z += Math.sin(la);
+  });
+  x /= stops.length; y /= stops.length; z /= stops.length;
+  const lon = Math.atan2(y, x) / r;
+  const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) / r;
+
+  let maxDeg = 0;
+  stops.forEach(s => {
+    const d = 2 * Math.asin(Math.min(1, Math.sqrt(
+      Math.sin((s.lat - lat) * r / 2) ** 2 +
+      Math.cos(lat * r) * Math.cos(s.lat * r) * Math.sin((s.lon - lon) * r / 2) ** 2))) / r;
+    if (d > maxDeg) maxDeg = d;
+  });
+  const altitude = Math.max(0.42, Math.min(3.0, maxDeg / 26));
+  globe.pointOfView({ lat, lng: lon, altitude }, ms);
+}
+
+export function setSpin(on) {
+  spinning = on;
+  if (globe) globe.controls().autoRotate = on;
+  return spinning;
+}
+export const isSpinning = () => spinning;

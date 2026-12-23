@@ -1,0 +1,417 @@
+// ---------------------------------------------------------------------------
+// Atlas — data model, localStorage persistence and CSV import/export.
+// Canonical on-device format is a single CSV with a `type` column so the whole
+// log round-trips through one file you can keep in iCloud/Drive or edit by hand.
+// ---------------------------------------------------------------------------
+import * as Routes from './routes.js';
+
+const KEY = 'atlas.v1';
+
+// altBase keeps even a short hop clear of the raised country fill;
+// altScale is how much the arc climbs with distance.
+export const MODES = {
+  plane: { label: 'Flight', color: '#58a6ff', altBase: 0.030, altScale: 0.50, dash: [0.55, 0.22] },
+  car:   { label: 'Car',    color: '#f0883e', altBase: 0.020, altScale: 0.06, dash: [0.09, 0.07] },
+  train: { label: 'Train',  color: '#3fb950', altBase: 0.022, altScale: 0.05, dash: [0.045, 0.035] },
+  boat:  { label: 'Boat',   color: '#a371f7', altBase: 0.026, altScale: 0.12, dash: [0.20, 0.13] },
+  other: { label: 'Other',  color: '#8b949e', altBase: 0.028, altScale: 0.18, dash: [0.40, 0.25] }
+};
+export const MODE_KEYS = Object.keys(MODES);
+
+export const COST_CATEGORIES = ['Airfare', 'Lodging', 'Food & drink', 'Local transport', 'Activities', 'Gear', 'Other'];
+
+export const TRIP_COLORS = ['#4fd1c5', '#f0883e', '#58a6ff', '#f2545b', '#a371f7', '#3fb950', '#ffd166', '#ff8fab', '#7dd3fc', '#c0caf5'];
+
+// --------------------------------------------------------------- state ----
+export const state = {
+  trips: [],          // {id,name,color,currency,notes}
+  stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
+  costs: [],          // {id,tripId,category,amount}
+  activeTripId: null, // null = show everything
+  settings: { currency: 'USD', roadRoutes: true }
+};
+
+const uid = (p) => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+
+let onChange = () => {};
+export const subscribe = (fn) => { onChange = fn; };
+
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      trips: state.trips, stops: state.stops, costs: state.costs,
+      activeTripId: state.activeTripId, settings: state.settings
+    }));
+  } catch (e) { console.warn('save failed', e); }
+}
+
+export function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    state.trips = d.trips || [];
+    state.stops = d.stops || [];
+    state.costs = d.costs || [];
+    state.activeTripId = d.activeTripId ?? null;
+    state.settings = Object.assign({ currency: 'USD', roadRoutes: true }, d.settings || {});
+    // drop a stale active id
+    if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
+    return true;
+  } catch (e) { console.warn('load failed', e); return false; }
+}
+
+function touch() { save(); onChange(); }
+
+// --------------------------------------------------------------- trips ----
+export function addTrip({ name, color, currency, notes } = {}) {
+  const used = new Set(state.trips.map(t => t.color));
+  const trip = {
+    id: uid('t_'),
+    name: (name || '').trim() || 'Untitled trip',
+    color: color || TRIP_COLORS.find(c => !used.has(c)) || TRIP_COLORS[state.trips.length % TRIP_COLORS.length],
+    currency: currency || state.settings.currency,
+    notes: notes || ''
+  };
+  state.trips.push(trip);
+  state.activeTripId = trip.id;
+  touch();
+  return trip;
+}
+
+export function updateTrip(id, patch) {
+  const t = state.trips.find(x => x.id === id);
+  if (t) { Object.assign(t, patch); touch(); }
+  return t;
+}
+
+export function deleteTrip(id) {
+  state.trips = state.trips.filter(t => t.id !== id);
+  state.stops = state.stops.filter(s => s.tripId !== id);
+  state.costs = state.costs.filter(c => c.tripId !== id);
+  if (state.activeTripId === id) state.activeTripId = state.trips.length ? state.trips[0].id : null;
+  touch();
+}
+
+export const getTrip = (id) => state.trips.find(t => t.id === id) || null;
+export const activeTrip = () => getTrip(state.activeTripId);
+
+// --------------------------------------------------------------- stops ----
+/**
+ * A trip's cities in travel order.
+ *
+ * Dates win. Give a city a date and it sits where that date puts it, so adding
+ * Nara on 5 Jan to a Kyoto (1 Jan) -> Osaka (10 Jan) trip drops it in the
+ * middle without any reordering by hand. Cities with no date keep their manual
+ * position: they inherit the date of the last dated city before them, so they
+ * stay attached to that part of the trip.
+ */
+export function tripStops(tripId) {
+  const list = state.stops.filter(s => s.tripId === tripId).sort((a, b) => a.seq - b.seq);
+  if (!list.some(s => s.date)) return list;
+
+  let carry = '';
+  const keyed = list.map((s, i) => {
+    if (s.date) carry = s.date;
+    return { s, key: s.date || carry, i };
+  });
+  keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.i - b.i);
+  return keyed.map(x => x.s);
+}
+
+/** True once any city on the trip has a date, i.e. dates drive the order. */
+export const tripIsDated = (tripId) =>
+  state.stops.some(s => s.tripId === tripId && s.date);
+
+/** One entry per distinct place on a trip, in order — what the globe pins. */
+export function uniquePlaces(stops) {
+  const seen = new Map();
+  stops.forEach(s => {
+    const key = s.lat.toFixed(3) + ',' + s.lon.toFixed(3);
+    const e = seen.get(key);
+    if (e) { e.visits++; e.stops.push(s); }
+    else seen.set(key, { lat: s.lat, lon: s.lon, city: s.city, stopId: s.id, visits: 1, stops: [s] });
+  });
+  return [...seen.values()];
+}
+
+export function addStop(tripId, city, { mode = 'plane', date = '', notes = '' } = {}) {
+  const seq = tripStops(tripId).reduce((m, s) => Math.max(m, s.seq), -1) + 1;
+  const stop = {
+    id: uid('s_'), tripId, seq,
+    city: city.name, region: city.region || '', adm1: city.adm1 || '', cc: city.cc,
+    lat: city.lat, lon: city.lon,
+    date, mode, notes
+  };
+  state.stops.push(stop);
+  touch();
+  return stop;
+}
+
+export function updateStop(id, patch) {
+  const s = state.stops.find(x => x.id === id);
+  if (s) { Object.assign(s, patch); touch(); }
+  return s;
+}
+
+export function deleteStop(id) {
+  const s = state.stops.find(x => x.id === id);
+  state.stops = state.stops.filter(x => x.id !== id);
+  if (s) reseq(s.tripId);
+  touch();
+}
+
+export function moveStop(id, dir) {
+  const s = state.stops.find(x => x.id === id);
+  if (!s) return;
+  const list = tripStops(s.tripId);
+  const i = list.findIndex(x => x.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= list.length) return;
+  [list[i].seq, list[j].seq] = [list[j].seq, list[i].seq];
+  touch();
+}
+
+function reseq(tripId) {
+  tripStops(tripId).forEach((s, i) => { s.seq = i; });
+}
+
+// --------------------------------------------------------------- costs ----
+export function tripCosts(tripId) { return state.costs.filter(c => c.tripId === tripId); }
+
+export function setCosts(tripId, lines) {
+  state.costs = state.costs.filter(c => c.tripId !== tripId);
+  lines.forEach(l => {
+    const amount = Number(l.amount);
+    if (!l.category || !isFinite(amount) || amount === 0) return;
+    state.costs.push({ id: uid('c_'), tripId, category: l.category, amount });
+  });
+  touch();
+}
+
+export const tripTotal = (tripId) => tripCosts(tripId).reduce((n, c) => n + c.amount, 0);
+
+// ----------------------------------------------------------------- legs ----
+// A leg is the journey *into* a stop, so its mode lives on the arriving stop.
+export function tripLegs(tripId) {
+  const list = tripStops(tripId);
+  const legs = [];
+  for (let i = 1; i < list.length; i++) {
+    const a = list[i - 1], b = list[i];
+    if (a.lat === b.lat && a.lon === b.lon) continue;
+    const leg = { tripId, from: a, to: b, mode: b.mode || 'other',
+                  directKm: haversine(a.lat, a.lon, b.lat, b.lon) };
+    // A drive that followed real roads is longer than the straight line, so
+    // use the road distance once we know it.
+    const road = state.settings.roadRoutes !== false && leg.mode === 'car' ? Routes.routeFor(leg) : null;
+    leg.km = road ? road.km : leg.directKm;
+    leg.onRoad = !!road;
+    legs.push(leg);
+  }
+  return legs;
+}
+
+export function haversine(la1, lo1, la2, lo2) {
+  const R = 6371, r = Math.PI / 180;
+  const dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// --------------------------------------------------------- visited info ----
+export function visitedCountries() {
+  const m = new Map(); // cc -> {cities:Set, visits:n, trips:Set}
+  state.stops.forEach(s => {
+    if (!s.cc) return;
+    let e = m.get(s.cc);
+    if (!e) m.set(s.cc, e = { cities: new Set(), visits: 0, trips: new Set() });
+    e.cities.add(s.city);
+    e.visits++;
+    e.trips.add(s.tripId);
+  });
+  return m;
+}
+
+/** US states only, keyed by postal code: "TX" -> {cities,visits,trips} */
+export function visitedStates() {
+  const m = new Map();
+  state.stops.forEach(s => {
+    if (s.cc !== 'US' || !s.adm1) return;
+    let e = m.get(s.adm1);
+    if (!e) m.set(s.adm1, e = { cities: new Set(), visits: 0, trips: new Set() });
+    e.cities.add(s.city);
+    e.visits++;
+    e.trips.add(s.tripId);
+  });
+  return m;
+}
+
+/**
+ * What the globe fills in: countries, except the US which is filled state by
+ * state. Keys are "FR" or "US-TX".
+ */
+export function visitedRegions() {
+  const m = new Map();
+  state.stops.forEach(s => {
+    if (!s.cc) return;
+    const key = s.cc === 'US' && s.adm1 ? 'US-' + s.adm1 : s.cc;
+    let e = m.get(key);
+    if (!e) m.set(key, e = { cities: new Set(), visits: 0, trips: new Set() });
+    e.cities.add(s.city);
+    e.visits++;
+    e.trips.add(s.tripId);
+  });
+  return m;
+}
+
+// ------------------------------------------------------------- dates ------
+const DAY = 86400000;
+const asDate = (iso) => new Date(iso + 'T00:00:00');
+export const isoDay = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+/** First and last dated stop of a trip, or null when nothing is dated. */
+export function tripSpan(tripId) {
+  const dates = tripStops(tripId).map(s => s.date).filter(Boolean).sort();
+  if (!dates.length) return null;
+  return { start: dates[0], end: dates[dates.length - 1] };
+}
+
+/** Days away on a trip, counting both end days. Undated trips count as 0. */
+export function tripDays(tripId) {
+  const sp = tripSpan(tripId);
+  if (!sp) return 0;
+  return Math.round((asDate(sp.end) - asDate(sp.start)) / DAY) + 1;
+}
+
+/** How much of a trip falls inside [from, to], in days. */
+export function tripDaysWithin(tripId, from, to) {
+  const sp = tripSpan(tripId);
+  if (!sp) return 0;
+  const a = Math.max(asDate(sp.start).getTime(), asDate(from).getTime());
+  const b = Math.min(asDate(sp.end).getTime(), asDate(to).getTime());
+  return b < a ? 0 : Math.round((b - a) / DAY) + 1;
+}
+
+/** Trips with at least one date on them. */
+export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
+
+// ------------------------------------------------------------------ CSV ----
+const CSV_COLS = ['type', 'trip_id', 'trip_name', 'trip_color', 'trip_currency', 'trip_notes',
+  'stop_id', 'seq', 'city', 'region', 'region_code', 'country_code', 'lat', 'lon', 'date', 'mode', 'stop_notes',
+  'cost_category', 'cost_amount'];
+
+const esc = (v) => {
+  const s = v === undefined || v === null ? '' : String(v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
+
+export function toCSV() {
+  const rows = [CSV_COLS.join(',')];
+  const blank = () => Object.fromEntries(CSV_COLS.map(c => [c, '']));
+  state.trips.forEach(t => {
+    const r = blank();
+    Object.assign(r, { type: 'trip', trip_id: t.id, trip_name: t.name, trip_color: t.color, trip_currency: t.currency, trip_notes: t.notes });
+    rows.push(CSV_COLS.map(c => esc(r[c])).join(','));
+    tripStops(t.id).forEach(s => {
+      const x = blank();
+      Object.assign(x, { type: 'stop', trip_id: t.id, stop_id: s.id, seq: s.seq, city: s.city, region: s.region,
+        region_code: s.adm1 || '', country_code: s.cc, lat: s.lat, lon: s.lon, date: s.date, mode: s.mode, stop_notes: s.notes });
+      rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
+    });
+    tripCosts(t.id).forEach(c => {
+      const x = blank();
+      Object.assign(x, { type: 'cost', trip_id: t.id, cost_category: c.category, cost_amount: c.amount });
+      rows.push(CSV_COLS.map(k => esc(x[k])).join(','));
+    });
+  });
+  return rows.join('\r\n');
+}
+
+export function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (ch !== '\r') cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c !== ''));
+}
+
+/** @param {'replace'|'merge'} mode */
+export function importCSV(text, mode = 'replace') {
+  const rows = parseCSV(text);
+  if (!rows.length) throw new Error('That file looks empty.');
+  const head = rows[0].map(h => h.trim().toLowerCase());
+  if (!head.includes('type')) throw new Error('Not an Atlas CSV — missing a "type" column.');
+  const col = (r, n) => { const i = head.indexOf(n); return i < 0 ? '' : (r[i] ?? '').trim(); };
+
+  const trips = [], stops = [], costs = [];
+  const idMap = new Map();
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const type = col(r, 'type').toLowerCase();
+    const oldTrip = col(r, 'trip_id');
+    if (type === 'trip') {
+      const id = mode === 'merge' ? uid('t_') : (oldTrip || uid('t_'));
+      idMap.set(oldTrip, id);
+      trips.push({
+        id,
+        name: col(r, 'trip_name') || 'Untitled trip',
+        color: col(r, 'trip_color') || TRIP_COLORS[trips.length % TRIP_COLORS.length],
+        currency: col(r, 'trip_currency') || 'USD',
+        notes: col(r, 'trip_notes')
+      });
+    } else if (type === 'stop') {
+      const lat = parseFloat(col(r, 'lat')), lon = parseFloat(col(r, 'lon'));
+      if (!isFinite(lat) || !isFinite(lon)) continue;
+      stops.push({
+        id: mode === 'merge' ? uid('s_') : (col(r, 'stop_id') || uid('s_')),
+        tripId: idMap.get(oldTrip) || oldTrip,
+        seq: parseInt(col(r, 'seq'), 10) || 0,
+        city: col(r, 'city') || 'Unknown',
+        region: col(r, 'region'),
+        adm1: col(r, 'region_code').toUpperCase(),
+        cc: col(r, 'country_code').toUpperCase(),
+        lat, lon,
+        date: col(r, 'date'),
+        mode: MODE_KEYS.includes(col(r, 'mode')) ? col(r, 'mode') : 'other',
+        notes: col(r, 'stop_notes')
+      });
+    } else if (type === 'cost') {
+      const amount = parseFloat(col(r, 'cost_amount'));
+      if (!isFinite(amount)) continue;
+      costs.push({ id: uid('c_'), tripId: idMap.get(oldTrip) || oldTrip, category: col(r, 'cost_category') || 'Other', amount });
+    }
+  }
+
+  // keep only rows whose trip actually exists
+  const valid = new Set((mode === 'merge' ? trips : trips).map(t => t.id));
+  const keptStops = stops.filter(s => valid.has(s.tripId));
+  const keptCosts = costs.filter(c => valid.has(c.tripId));
+
+  if (mode === 'merge') {
+    state.trips.push(...trips);
+    state.stops.push(...keptStops);
+    state.costs.push(...keptCosts);
+  } else {
+    state.trips = trips; state.stops = keptStops; state.costs = keptCosts;
+  }
+  state.trips.forEach(t => reseq(t.id));
+  if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0]?.id ?? null;
+  touch();
+  return { trips: trips.length, stops: keptStops.length, costs: keptCosts.length };
+}
+
+export function clearAll() {
+  state.trips = []; state.stops = []; state.costs = []; state.activeTripId = null;
+  touch();
+}

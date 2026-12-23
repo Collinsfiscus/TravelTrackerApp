@@ -1,0 +1,6 @@
+# Keep everything LF in the repo. The data files are parsed by splitting on
+# newlines, so a CRLF checkout must not change what is served.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary

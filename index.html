@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0e14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ATLAS">
+<title>Atlas — Travel Log</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<div id="globe-wrap"><div id="globe"></div></div>
+
+<div id="boot" class="boot"><div class="boot-inner"><div class="spinner"></div><div id="boot-msg">Loading atlas…</div></div></div>
+
+<!-- top bar -->
+<header id="topbar">
+  <button class="chip" id="trip-chip" aria-label="Choose trip">
+    <span class="dot" id="trip-chip-dot"></span>
+    <span id="trip-chip-name">All trips</span>
+    <svg viewBox="0 0 24 24" class="caret"><path d="M7 10l5 5 5-5"/></svg>
+  </button>
+  <div class="top-right">
+    <button class="icon-btn" id="btn-focus" title="Fit to trip" aria-label="Fit globe to trip">
+      <svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-spin" title="Auto-rotate" aria-label="Toggle auto-rotate">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.5 2.5 13 0 16M12 4c-2.5 2.5-2.5 13 0 16"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- floating add button -->
+<button id="fab" aria-label="Add a city">
+  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+  <span>Add city</span>
+</button>
+
+<!-- bottom nav -->
+<nav id="tabbar">
+  <button class="tab active" data-view="globe"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span>Globe</span></button>
+  <button class="tab" data-view="trips"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Trips</span></button>
+  <button class="tab" data-view="costs"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7h6a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h7"/></svg><span>Costs</span></button>
+  <button class="tab" data-view="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Dash</span></button>
+  <button class="tab" data-view="data"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Data</span></button>
+</nav>
+
+<!-- legend -->
+<div id="legend" class="legend"></div>
+
+<!-- sheet -->
+<div id="scrim" class="scrim"></div>
+<section id="sheet" class="sheet" role="dialog" aria-modal="true">
+  <div class="sheet-grab" id="sheet-grab"><span></span></div>
+  <header class="sheet-head">
+    <button class="icon-btn ghost" id="sheet-back" hidden><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <h2 id="sheet-title">Title</h2>
+    <button class="icon-btn ghost" id="sheet-close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <div class="sheet-body" id="sheet-body"></div>
+</section>
+
+<div id="toast" class="toast"></div>
+
+<div id="ask" class="ask" role="alertdialog" aria-modal="true">
+  <div class="ask-box">
+    <p id="ask-msg"></p>
+    <button class="btn danger" id="ask-yes">Delete</button>
+    <div class="btn-row"><button class="btn sec" id="ask-no">Cancel</button></div>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept=".csv,text/csv" hidden>
+
+<script src="vendor/globe.gl.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

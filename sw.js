@@ -5,12 +5,12 @@
 //     So when you push a change to GitHub Pages you get it on the next load
 //     instead of being stuck on a cached copy, but the app still opens offline.
 //   * big static data + vendor -> cache first. These never change.
-const CACHE = 'atlas-v8';
+const CACHE = 'atlas-v9';
 
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css',
-  'js/app.js', 'js/store.js', 'js/geo.js', 'js/globe.js', 'js/views.js', 'js/routes.js',
+  'js/app.js', 'js/store.js', 'js/geo.js', 'js/globe.js', 'js/views.js', 'js/routes.js', 'js/trails.js',
   'vendor/globe.gl.min.js',
   'data/regions.json', 'data/country-names.json', 'data/cities.txt',
   'assets/world.png', 'assets/world-relief.jpg',

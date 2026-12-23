@@ -30,7 +30,8 @@ export const DEFAULTS = {
   pinSize: 1,           // multiplier on city dots
   terrain: false,       // shaded relief on the globe
   labels: true,         // city names on the active trip
-  grid: true            // graticule lines
+  grid: true,           // graticule lines
+  trails: false         // long-distance trails and peak lists on the globe
 };
 
 export const TRIP_COLORS = ['#4fd1c5', '#f0883e', '#58a6ff', '#f2545b', '#a371f7', '#3fb950', '#ffd166', '#ff8fab', '#7dd3fc', '#c0caf5'];
@@ -41,6 +42,8 @@ export const state = {
   stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
   costs: [],          // {id,tripId,category,amount}
   activeTripId: null, // null = show everything
+  hiked: [],          // ids of trail sections walked, e.g. 'at-014'
+  summits: [],        // ids of peaks bagged, e.g. 'nh48-01'
   settings: { ...DEFAULTS }
 };
 
@@ -53,7 +56,8 @@ export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify({
       trips: state.trips, stops: state.stops, costs: state.costs,
-      activeTripId: state.activeTripId, settings: state.settings
+      activeTripId: state.activeTripId, hiked: state.hiked,
+      summits: state.summits, settings: state.settings
     }));
   } catch (e) { console.warn('save failed', e); }
 }
@@ -67,6 +71,8 @@ export function load() {
     state.stops = d.stops || [];
     state.costs = d.costs || [];
     state.activeTripId = d.activeTripId ?? null;
+    state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
+    state.summits = Array.isArray(d.summits) ? d.summits : [];
     state.settings = Object.assign({ ...DEFAULTS }, d.settings || {});
     // drop a stale active id
     if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
@@ -308,6 +314,38 @@ export function tripDaysWithin(tripId, from, to) {
 /** Trips with at least one date on them. */
 export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
 
+// -------------------------------------------------------- trails & peaks ----
+// Progress is kept as a plain list of ids. The trail geometry lives in
+// data/trails.json and is never copied into a save, so a route correction
+// upstream does not invalidate what you have already walked.
+
+export const isHiked = (id) => state.hiked.includes(id);
+export const isSummited = (id) => state.summits.includes(id);
+
+const flip = (list, id) => {
+  const i = list.indexOf(id);
+  if (i < 0) list.push(id); else list.splice(i, 1);
+  return i < 0;
+};
+
+export function toggleSection(id) { const on = flip(state.hiked, id); touch(); return on; }
+export function toggleSummit(id)  { const on = flip(state.summits, id); touch(); return on; }
+
+/** Mark or clear a whole run of sections at once, e.g. every section in a state. */
+export function setSections(ids, on) {
+  const have = new Set(state.hiked);
+  ids.forEach(id => { if (on) have.add(id); else have.delete(id); });
+  state.hiked = [...have];
+  touch();
+}
+
+export function setSummits(ids, on) {
+  const have = new Set(state.summits);
+  ids.forEach(id => { if (on) have.add(id); else have.delete(id); });
+  state.summits = [...have];
+  touch();
+}
+
 // ------------------------------------------------------------------ CSV ----
 const CSV_COLS = ['type', 'trip_id', 'trip_name', 'trip_color', 'trip_currency', 'trip_notes',
   'stop_id', 'seq', 'city', 'region', 'region_code', 'country_code', 'lat', 'lon', 'date', 'mode', 'stop_notes',
@@ -336,6 +374,17 @@ export function toCSV() {
       Object.assign(x, { type: 'cost', trip_id: t.id, cost_category: c.category, cost_amount: c.amount });
       rows.push(CSV_COLS.map(k => esc(x[k])).join(','));
     });
+  });
+  // Trail sections and summits hang off no trip, so they go at the end.
+  state.hiked.forEach(id => {
+    const x = blank();
+    Object.assign(x, { type: 'section', stop_id: id });
+    rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
+  });
+  state.summits.forEach(id => {
+    const x = blank();
+    Object.assign(x, { type: 'summit', stop_id: id });
+    rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
   });
   return rows.join('\r\n');
 }
@@ -366,7 +415,7 @@ export function importCSV(text, mode = 'replace') {
   if (!head.includes('type')) throw new Error('Not an Atlas CSV — missing a "type" column.');
   const col = (r, n) => { const i = head.indexOf(n); return i < 0 ? '' : (r[i] ?? '').trim(); };
 
-  const trips = [], stops = [], costs = [];
+  const trips = [], stops = [], costs = [], hiked = [], summits = [];
   const idMap = new Map();
 
   for (let i = 1; i < rows.length; i++) {
@@ -399,6 +448,10 @@ export function importCSV(text, mode = 'replace') {
         mode: MODE_KEYS.includes(col(r, 'mode')) ? col(r, 'mode') : 'other',
         notes: col(r, 'stop_notes')
       });
+    } else if (type === 'section') {
+      const id = col(r, 'stop_id'); if (id) hiked.push(id);
+    } else if (type === 'summit') {
+      const id = col(r, 'stop_id'); if (id) summits.push(id);
     } else if (type === 'cost') {
       const amount = parseFloat(col(r, 'cost_amount'));
       if (!isFinite(amount)) continue;
@@ -415,8 +468,11 @@ export function importCSV(text, mode = 'replace') {
     state.trips.push(...trips);
     state.stops.push(...keptStops);
     state.costs.push(...keptCosts);
+    state.hiked = [...new Set([...state.hiked, ...hiked])];
+    state.summits = [...new Set([...state.summits, ...summits])];
   } else {
     state.trips = trips; state.stops = keptStops; state.costs = keptCosts;
+    state.hiked = [...new Set(hiked)]; state.summits = [...new Set(summits)];
   }
   state.trips.forEach(t => reseq(t.id));
   if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0]?.id ?? null;

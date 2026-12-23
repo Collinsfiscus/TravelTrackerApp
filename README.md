@@ -117,6 +117,7 @@ touches your logged data.
 | **Terrain relief** | Shaded mountains and ocean trenches across the whole globe. |
 | **City names** | The label beside each dot on the trip you are viewing. |
 | **Grid lines** | Latitude and longitude. |
+| **Trails and peaks** | The long-distance trails and peak lists — see above. |
 | **Follow real roads** | Road routing for car legs — see below. |
 
 Sliders preview live as you drag, so you can see the globe change behind the
@@ -128,6 +129,52 @@ bump map only shows up under a directional light, and any light strong enough
 to rake the relief also carves a day/night terminator across the globe. Baking
 the hillshade in keeps the lighting flat and even, makes the relief read from
 every angle, and costs no extra draw calls.
+
+## Trails and peaks
+
+A separate layer, off until you switch it on (Settings, or the Trails tab).
+It holds the three Triple Crown trails and one peak list:
+
+| | | |
+|---|---|---|
+| Appalachian Trail | 2,116 mi | 87 sections across 13 states |
+| Pacific Crest Trail | 2,623 mi | 88 sections across 3 states |
+| Continental Divide Trail | 3,002 mi | 102 sections across 5 states |
+| White Mountain 4,000-footers | 48 peaks | the AMC list |
+
+**Section hiking.** Every trail is cut into pieces of roughly 25–30 miles,
+grouped by the state they run through and labelled by their mile marker along
+the trail — *Virginia, mile 460–485*. Tap one in the list to mark it walked, or
+tap it straight on the globe. Walked sections light up in the trail's colour
+and the rest stay faint, so the map fills in as you go. Each state has an
+**All** button for a stretch you did in one go. Progress — miles, sections,
+percentage — shows on the trail's page and on the dashboard under *On foot*.
+
+A trail that crosses back and forth over a state line, as the AT does along
+the North Carolina/Tennessee border, gets a group each time it crosses. That is
+deliberate: it matches how the trail actually runs.
+
+Peaks work the same way: tap one in the list or on the globe to bag it.
+
+**Where the data comes from.** Trail routes are OpenStreetMap, stitched into a
+single line and simplified for drawing. The mileages are therefore close to but
+not identical with the official figures — the AT comes out at 2,116 miles
+against the ATC's 2,197, and per-state figures land within a few miles
+(Virginia 552 against the official 550). Section boundaries are ours, not any
+guidebook's. Peak coordinates are OpenStreetMap; peak elevations are the AMC
+Four Thousand Footer Committee's published figures, because OSM's `ele` tags
+disagree with them by up to 80 feet and round two of the 48 below 4,000.
+
+**Weight.** About 340 KB, 96 KB over the wire, fetched once the first time you
+turn the layer on and cached after that. Your progress is stored as a list of
+section ids, never as geometry, so the route data can be corrected upstream
+without disturbing what you have walked. It round-trips through the CSV as
+`section` and `summit` rows.
+
+The trail stroke tracks the zoom. A path's width is in world units, so a line
+that reads nicely over one state is a sub-pixel thread across the whole east
+coast; the width is recalculated in bands as you zoom rather than every frame,
+since changing it rebuilds the geometry.
 
 ## Countries and their territories
 
@@ -244,6 +291,8 @@ files.)
 | `js/globe.js`            | everything drawn on the globe                                  |
 | `js/views.js`            | each screen in the bottom sheet                                |
 | `js/routes.js`           | road routing for car legs, with the on-device cache            |
+| `js/trails.js`           | the trail layer: lazy load, progress maths                     |
+| `data/trails.json`       | trail geometry cut into sections, and the peak list            |
 | `assets/world.png`       | the baked flat base globe                                      |
 | `assets/world-relief.jpg`| the same globe with a hillshade baked in, for Terrain relief   |
 | `js/app.js`              | bootstrap, sheet plumbing, click handling                      |

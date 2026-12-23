@@ -6,6 +6,7 @@ import { MODES, MODE_KEYS, COST_CATEGORIES, TRIP_COLORS, state } from './store.j
 import * as G from './geo.js';
 import * as Globe from './globe.js';
 import * as Routes from './routes.js';
+import * as Trails from './trails.js';
 
 export const h = (s) => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -528,6 +529,8 @@ export function stats() {
       ${a.totalDays ? rec('Time away', (a.totalDays / 365).toFixed(2) + ' years', 'added up across every logged trip') : ''}
     </div>
 
+    ${trailBlock()}
+
     ${a.grand ? `
     <div class="sect-label">Spending</div>
     <div class="bars">
@@ -567,6 +570,23 @@ const sliderRow = (key, title, value, min, max, step, format, hint) => `
     <div class="hint">${hint}</div>
   </div>`;
 
+/** Trail and peak progress for the dashboard, or nothing if none is logged. */
+function trailBlock() {
+  if (!Trails.loaded()) return '';
+  const { trails: ts, peaks: ps } = Trails.allProgress();
+  const live = [...ts.filter(x => x.done), ...ps.filter(x => x.done)];
+  if (!live.length) return '';
+  const rows = ts.filter(x => x.done).map(x => `
+    <div class="bar-row"><span>${h(x.trail.name.replace(/ Trail$/, ''))}</span>
+      ${bar(x.pct, x.trail.color)}
+      <span class="bar-val">${mi(x.mi)} mi</span></div>`).join('')
+    + ps.filter(x => x.done).map(x => `
+    <div class="bar-row"><span>${h(x.list.short || x.list.name)}</span>
+      ${bar(x.pct, x.list.color)}
+      <span class="bar-val">${x.done}/${x.of}</span></div>`).join('');
+  return `<div class="sect-label">On foot</div><div class="bars">${rows}</div>`;
+}
+
 export function settingsHome() {
   const st = state.settings;
   const pct = (v) => Math.round(v * 100) + '%';
@@ -598,6 +618,9 @@ export function settingsHome() {
     ${toggleRow('terrain', 'Terrain relief', 'Shades mountains and ocean trenches across the whole globe. Costs nothing to draw, but brightens one side like real sunlight.', st.terrain)}
     ${toggleRow('labels', 'City names', 'Show the name next to each dot on the trip you are viewing.', st.labels !== false)}
     ${toggleRow('grid', 'Grid lines', 'The faint lines of latitude and longitude.', st.grid !== false)}
+    ${toggleRow('trails', 'Trails and peaks',
+      'Draws the Appalachian, Pacific Crest and Continental Divide trails plus the White Mountain 4,000-footers. About 340 KB, fetched once the first time you switch this on.',
+      st.trails)}
 
     <div class="btn-row"><button class="btn sec" data-act="reset-display">Reset the globe to defaults</button></div>
 
@@ -630,7 +653,147 @@ export function settingsHome() {
   });
 }
 
+// ================================================================= trails ==
+const ST_NAMES = {
+  AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',
+  CT:'Connecticut',DE:'Delaware',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',
+  IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',
+  ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',
+  MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',
+  NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',
+  NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',
+  PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',
+  TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',
+  WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming',DC:'Washington DC'
+};
+
+/** Trail mileage is published in miles, so it stays in miles whatever the
+ *  distance unit is set to -- "Virginia, mile 460" means nothing in km. */
+const mi = (n) => (n >= 1000 ? Math.round(n).toLocaleString() : n.toFixed(1).replace(/\.0$/, ''));
+
+const bar = (pct, colour) => `<span class="bar-track"><span class="bar-fill"
+  style="width:${Math.max(0, Math.min(100, pct))}%;background:${colour}"></span></span>`;
+
+export function trailsHome() {
+  if (!Trails.loaded()) {
+    sheet.open('Trails', `<p class="muted">Loading trails…</p>`);
+    Trails.ensureTrails().then(ok => {
+      if (ok) trailsHome();
+      else sheet.open('Trails', `<p class="muted">The trail data could not be loaded. It is about 340 KB and is fetched the first time you open this, so you need to be online once.</p>
+        <div class="btn-row"><button class="btn sec" data-act="open-trails">Try again</button></div>`);
+    });
+    return;
+  }
+
+  const rows = Trails.trails().map(t => {
+    const p = Trails.trailProgress(t);
+    return `<button class="row-card" data-act="open-trail" data-slug="${t.slug}">
+      <span class="dot" style="background:${t.color}"></span>
+      <span class="mid"><span class="t">${h(t.name)}</span>
+        <span class="s">${mi(p.mi)} of ${mi(t.total_mi)} mi · ${p.done}/${p.of} sections</span>
+        ${bar(p.pct, t.color)}</span>
+      <span class="pct">${p.pct < 1 && p.pct > 0 ? '<1' : Math.round(p.pct)}%</span>
+    </button>`;
+  }).join('');
+
+  const peaks = Trails.peakLists().map(pl => {
+    const p = Trails.peakProgress(pl);
+    return `<button class="row-card" data-act="open-peaks" data-slug="${pl.slug}">
+      <span class="dot" style="background:${pl.color}"></span>
+      <span class="mid"><span class="t">${h(pl.name)}</span>
+        <span class="s">${p.done} of ${p.of} climbed</span>
+        ${bar(p.pct, pl.color)}</span>
+      <span class="pct">${Math.round(p.pct)}%</span>
+    </button>`;
+  }).join('');
+
+  sheet.open('Trails', `
+    <div class="sect-label">Long-distance trails</div>
+    ${rows}
+    <div class="sect-label">Peak lists</div>
+    ${peaks}
+    ${state.settings.trails ? '' :
+      `<div class="hint" style="margin-top:14px">These are hidden on the globe right now.</div>
+       <div class="btn-row"><button class="btn sec" data-act="show-trails">Show them on the globe</button></div>`}
+    <div class="hint" style="margin-top:14px">Trail routes come from OpenStreetMap, so the mileages are close to but not identical with the official figures. Section boundaries are ours: each state's stretch is cut into roughly equal pieces.</div>
+  `);
+}
+
+export function trailDetail(slug) {
+  const t = Trails.trailBySlug(slug);
+  if (!t) return trailsHome();
+  const p = Trails.trailProgress(t);
+
+  const groups = Trails.byState(t).map(g => {
+    const ids = g.sections.map(x => x.id);
+    const done = ids.filter(id => S.isHiked(id)).length;
+    const allDone = done === ids.length;
+    const miles = g.sections.reduce((a, x) => a + x.mi, 0);
+    return `
+      <div class="st-group">
+        <div class="st-head">
+          <span><b>${ST_NAMES[g.st] || g.st}</b><small>${done}/${ids.length} · ${mi(miles)} mi</small></span>
+          <button class="mini" data-act="bulk-sections" data-ids="${ids.join(' ')}" data-on="${allDone ? '0' : '1'}">
+            ${allDone ? 'Clear' : 'All'}
+          </button>
+        </div>
+        ${g.sections.map(x => {
+          const on = S.isHiked(x.id);
+          return `<button class="sec-row${on ? ' on' : ''}" data-act="toggle-section" data-id="${x.id}">
+            <span class="tick">${on ? '✓' : ''}</span>
+            <span class="mid"><span class="t">Mile ${mi(x.from)} – ${mi(x.to)}</span>
+              <span class="s">${mi(x.mi)} mi</span></span>
+          </button>`;
+        }).join('')}
+      </div>`;
+  }).join('');
+
+  sheet.open(t.name, `
+    <div class="stat-grid">
+      <div class="stat"><div class="n">${mi(p.mi)}</div><div class="l">MILES WALKED</div>
+        <div class="sub">of ${mi(t.total_mi)}</div></div>
+      <div class="stat"><div class="n">${Math.round(p.pct)}%</div><div class="l">COMPLETE</div></div>
+      <div class="stat"><div class="n">${p.done}</div><div class="l">SECTIONS</div>
+        <div class="sub">of ${p.of}</div></div>
+    </div>
+    ${bar(p.pct, t.color)}
+    <div class="hint" style="margin-top:10px">Tap a section to mark it walked. You can also tap it straight on the globe.</div>
+    ${groups}
+  `, { back: trailsHome });
+}
+
+export function peaksDetail(slug) {
+  const pl = Trails.peakListBySlug(slug);
+  if (!pl) return trailsHome();
+  const p = Trails.peakProgress(pl);
+  const rows = pl.items.map(pk => {
+    const on = S.isSummited(pk.id);
+    return `<button class="sec-row${on ? ' on' : ''}" data-act="toggle-summit" data-id="${pk.id}">
+      <span class="tick">${on ? '✓' : ''}</span>
+      <span class="mid"><span class="t">${h(pk.name)}</span>
+        <span class="s">${pk.ft.toLocaleString()} ft · ${Math.round(pk.ft * 0.3048).toLocaleString()} m</span></span>
+    </button>`;
+  }).join('');
+  const ids = pl.items.map(x => x.id);
+  sheet.open(pl.name, `
+    <div class="stat-grid">
+      <div class="stat"><div class="n">${p.done}</div><div class="l">CLIMBED</div>
+        <div class="sub">of ${p.of}</div></div>
+      <div class="stat"><div class="n">${Math.round(p.pct)}%</div><div class="l">COMPLETE</div></div>
+      <div class="stat"><div class="n">${p.of - p.done}</div><div class="l">TO GO</div></div>
+    </div>
+    ${bar(p.pct, pl.color)}
+    <div class="btn-row" style="margin-top:12px">
+      <button class="btn sec" data-act="bulk-summits" data-ids="${ids.join(' ')}" data-on="${p.done === p.of ? '0' : '1'}">
+        ${p.done === p.of ? 'Clear all' : 'Mark all climbed'}</button>
+    </div>
+    <div class="hint">Elevations are the Four Thousand Footer Committee's published figures; positions come from OpenStreetMap.</div>
+    ${rows}
+  `, { back: trailsHome });
+}
+
 // =================================================================== data ==
+
 
 export function dataHome() {
   const bytes = new Blob([S.toCSV()]).size;
@@ -660,7 +823,7 @@ export function importChoice(text) {
   sheet.setPending({ csv: text });
 }
 
-export const views = { settingsHome, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
+export const views = { settingsHome, trailsHome, trailDetail, peaksDetail, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
 export const setLastMode = (m) => { lastMode = m; localStorage.setItem('atlas.lastMode', m); };
 export const getLastMode = () => lastMode;
 export { money, fmtKm, dist, fmtDate, today };

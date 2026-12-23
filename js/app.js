@@ -6,6 +6,7 @@ import { state } from './store.js';
 import * as G from './geo.js';
 import * as Gl from './globe.js';
 import * as Routes from './routes.js';
+import * as Trails from './trails.js';
 import * as V from './views.js';
 import { h } from './views.js';
 
@@ -56,6 +57,14 @@ function show(fn, ...args) {
 }
 function redraw() { if (body.classList.contains('sheet-open') && currentRender) currentRender(); }
 
+/** Redraw the sheet but keep the scroll position -- ticking off the 40th
+ *  section of Virginia should not fling you back to Georgia. */
+function redrawInPlace() {
+  const y = bodyEl ? bodyEl.scrollTop : 0;
+  redraw();
+  if (bodyEl) bodyEl.scrollTop = y;
+}
+
 // ------------------------------------------------------------------ toast --
 let toastTimer;
 function toast(msg) {
@@ -102,6 +111,7 @@ document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', (
   if (v === 'globe') return closeSheet();
   if (v === 'trips') show(V.tripsList);
   if (v === 'costs') show(V.costsHome);
+  if (v === 'trails') show(V.trailsHome);
   if (v === 'stats') show(V.stats);
   if (v === 'data')  show(V.dataHome);
 }));
@@ -281,12 +291,36 @@ const ACTIONS = {
   },
 
   'open-settings': () => show(V.settingsHome),
+  'open-trails': () => show(V.trailsHome),
+  'open-trail': (b) => show(() => V.trailDetail(b.dataset.slug)),
+  'open-peaks': (b) => show(() => V.peaksDetail(b.dataset.slug)),
+
+  'show-trails': () => {
+    S.setSetting('trails', true);
+    Trails.ensureTrails(() => paint());
+    toast('Trails shown on the globe');
+    show(V.trailsHome);
+  },
+
+  'toggle-section': (b) => { S.toggleSection(b.dataset.id); paint(); redrawInPlace(); },
+  'toggle-summit':  (b) => { S.toggleSummit(b.dataset.id);  paint(); redrawInPlace(); },
+
+  'bulk-sections': (b) => {
+    S.setSections(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1');
+    paint(); redrawInPlace();
+  },
+
+  'bulk-summits': (b) => {
+    S.setSummits(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1');
+    paint(); redrawInPlace();
+  },
 
   'set-toggle': (b) => {
     const key = b.dataset.key;
     const now = state.settings[key] === false ? true : !state.settings[key];
     S.setSetting(key, now);
     if (key === 'roadRoutes') toast(now ? 'Car legs will follow roads' : 'Car legs draw straight');
+    if (key === 'trails' && now) Trails.ensureTrails(() => paint());
     paint();
     show(V.settingsHome);
   },
@@ -405,6 +439,18 @@ function onStopTap(stopId) {
   show(V.editStop, stopId);
 }
 
+function onSectionTap(sec) {
+  const on = S.toggleSection(sec.id);
+  toast(`Mile ${sec.from}\u2013${sec.to} ${on ? 'marked walked' : 'cleared'}`);
+  paint();
+}
+
+function onPeakTap(pk) {
+  const on = S.toggleSummit(pk.id);
+  toast(`${pk.name} ${on ? 'bagged' : 'cleared'}`);
+  paint();
+}
+
 function onLegTap(leg) {
   toast(`${leg.from.city} → ${leg.to.city} · ${S.MODES[leg.mode].label} · ${V.dist(leg.km)}${leg.onRoad ? ' by road' : ''}`);
 }
@@ -436,12 +482,16 @@ function backfillStates() {
     ]);
 
     msg.textContent = 'Building the globe…';
-    Gl.initGlobe($('#globe'), geojson, { onRegion: onRegionTap, onStop: onStopTap, onLeg: onLegTap });
+    Gl.initGlobe($('#globe'), geojson, {
+      onRegion: onRegionTap, onStop: onStopTap, onLeg: onLegTap,
+      onSection: onSectionTap, onPeak: onPeakTap
+    });
 
     S.load();
     backfillStates();
     // road routes arrive asynchronously; repaint as each one lands
     Routes.initRoutes(() => paint());
+  if (state.settings.trails) Trails.ensureTrails(() => paint());
     paint();
     if (state.stops.length) {
       const t = S.activeTrip();

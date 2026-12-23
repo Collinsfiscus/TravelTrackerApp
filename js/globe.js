@@ -8,8 +8,10 @@
 // are used only for the places you have actually been. That is a couple of
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
-import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces } from './store.js';
+import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
+         isHiked, isSummited } from './store.js';
 import * as Routes from './routes.js';
+import * as Trails from './trails.js';
 
 const OCEAN = '#0e141f';
 
@@ -50,7 +52,10 @@ export function initGlobe(el, geojson, h = {}) {
     .pointRadius(d => d.radius)
     .pointsMerge(false)
     .pointsTransitionDuration(300)
-    .onPointClick(d => hooks.onStop && hooks.onStop(d.stopId))
+    .onPointClick(d => {
+      if (d.peakRef) { if (hooks.onPeak) hooks.onPeak(d.peakRef, d.listRef); }
+      else if (hooks.onStop) hooks.onStop(d.stopId);
+    })
 
     // --- travel legs -----------------------------------------------------
     .arcsData([])
@@ -72,7 +77,10 @@ export function initGlobe(el, geojson, h = {}) {
     .pathStroke(d => d.stroke)
     .pathPointAlt(0.019)   // re-set from settings on every render
     .pathTransitionDuration(0)
-    .onPathClick(d => hooks.onLeg && hooks.onLeg(d.legRef))
+    .onPathClick(d => {
+      if (d.secRef) { if (hooks.onSection) hooks.onSection(d.secRef, d.trailRef); }
+      else if (hooks.onLeg) hooks.onLeg(d.legRef);
+    })
 
     // --- labels ----------------------------------------------------------
     .labelsData([])
@@ -104,6 +112,14 @@ export function initGlobe(el, geojson, h = {}) {
 
   // A phone at devicePixelRatio 3 would render 9x the pixels for no visible
   // gain. Cap it.
+  globe.onZoom(pov => {
+    const b = bandFor(pov.altitude);
+    if (b !== altBand) {
+      altBand = b;
+      if (state.settings.trails) render();
+    }
+  });
+
   const r = globe.renderer();
   r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 
@@ -136,6 +152,18 @@ const regionH = () => {
  * relief reads from every angle, and it costs no extra draw calls.
  */
 let lastTerrain = null, lastGrid = null;
+
+/*
+ * A path's stroke is a width in world units, so a tube that reads nicely over
+ * one state is a sub-pixel thread when you pull back to the whole east coast.
+ * Trails run thousands of miles, so their stroke tracks the camera instead --
+ * quantised into a few bands, because changing it rebuilds every tube.
+ */
+let altBand = 1.2;
+const bandFor = (alt) =>
+  alt < 0.12 ? 0.12 : alt < 0.25 ? 0.25 : alt < 0.5 ? 0.5 :
+  alt < 1.0 ? 1.0 : alt < 2.0 ? 2.0 : 3.2;
+const trailScale = () => Math.max(0.6, Math.min(10, altBand * 7));
 
 /** Push the look-and-feel settings into the renderer. */
 export function applyDisplay() {
@@ -323,9 +351,9 @@ export function render({ pulseAt = null } = {}) {
         // follow the actual roads instead of cutting across country
         // dark casing under a bright core, so the road reads over a filled state
         paths.push({ pts: road.pts, color: `rgba(8,11,17,${dim ? 0.4 : 0.75})`,
-                     stroke: (dim ? 0.26 : 0.42) * W, legRef: leg });
+                     stroke: (dim ? 0.38 : 0.62) * W, legRef: leg });
         paths.push({ pts: road.pts, color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.45),
-                     stroke: (dim ? 0.14 : 0.28) * W, legRef: leg });
+                     stroke: (dim ? 0.22 : 0.44) * W, legRef: leg });
         const tail = road.pts[road.pts.length - 2] || road.pts[0];
         arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke, overAlt));
       } else {
@@ -341,6 +369,34 @@ export function render({ pulseAt = null } = {}) {
       }
     });
   });
+
+  // Trails and peak lists ride on the same layers as the trips.
+  if (st.trails) {
+    Trails.trails().forEach(t => {
+      t.sections.forEach(sec => {
+        const done = isHiked(sec.id);
+        // A trail is thousands of miles long but only a few feet wide, so the
+        // stroke is set for legibility at continental zoom, not to scale.
+        const TS = trailScale() * W;
+        // Only a walked section gets a casing. The rest are faint by design and
+        // do not need to pop, and it halves the number of tubes on screen.
+        if (done) paths.push({ pts: sec.pts, color: 'rgba(8,11,17,0.8)',
+                               stroke: 0.6 * TS, secRef: sec, trailRef: t });
+        paths.push({ pts: sec.pts,
+                     color: done ? lighten(t.color, 0.35) : rgba(t.color, 0.62),
+                     stroke: (done ? 0.4 : 0.25) * TS, secRef: sec, trailRef: t });
+      });
+    });
+    Trails.peakLists().forEach(pl => {
+      pl.items.forEach(pk => {
+        const done = isSummited(pk.id);
+        pts.push({ lat: pk.lat, lng: pk.lon,
+                   color: done ? lighten(pl.color, 0.25) : rgba(pl.color, 0.35),
+                   alt: baseAlt + 0.004,
+                   radius: (done ? 0.13 : 0.09) * PS, peakRef: pk, listRef: pl });
+      });
+    });
+  }
 
   globe.labelAltitude(baseAlt + 0.018);
   globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);

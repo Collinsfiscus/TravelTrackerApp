@@ -9,7 +9,7 @@
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
 import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
-         isHiked, isSummited, modeWidth } from './store.js';
+         isHiked, isSummited, modeWidth, modeDash } from './store.js';
 import * as Routes from './routes.js';
 import * as Trails from './trails.js';
 
@@ -78,6 +78,11 @@ export function initGlobe(el, geojson, h = {}) {
     .pathPointLng(p => p[0])
     .pathColor('color')
     .pathStroke(d => d.stroke)
+    // Roads carry a dash too, so the car setting means something on the line
+    // you actually see. Trails and anything else pass no dash and stay solid.
+    .pathDashLength(d => (d.dash ? d.dash[0] : 1))
+    .pathDashGap(d => (d.dash ? d.dash[1] : 0))
+    .pathDashAnimateTime(0)
     // Altitude rides on the point itself as a third number, [lon, lat, alt].
     // globe.gl only offers one altitude accessor for the whole layer, and the
     // casing, the core, a road and a trail all need to sit at their own height
@@ -240,6 +245,32 @@ const slot = (n, dim) => (dim ? 0 : SLOTS * SLOT_H) + (n % SLOTS) * SLOT_H;
  * with the camera; strokeDeg converts, calibrated by eye at altitude 0.9.
  */
 const strokeDeg = (stroke) => stroke * 0.057 * (1 + altBand);
+
+/*
+ * A dash pattern is a pair of fractions of the line's own length, so the same
+ * numbers give the same number of dashes on a short hop and a long haul. Each
+ * mode's pattern in MODES is the look at 100%; the setting stretches it, and
+ * zero means draw it solid.
+ *
+ * A road is different. It is drawn as the real shape of the drive, not as one
+ * sweep between two cities, so its dash is sized on the ground instead: the
+ * same share of the line would hatch a hundred-mile hop and stripe a
+ * thousand-mile one, and the two would not look like the same kind of travel.
+ */
+const ROAD_DASH_KM = 26;        // dash on the ground at 100%
+const SOLID = [1, 0];
+
+function dashFor(base, mult) {
+  if (!(mult > 0)) return SOLID;
+  const len = Math.min(1, base[0] * mult);
+  return [len, base[1] * mult];
+}
+
+function roadDashFor(km, mult) {
+  if (!(mult > 0)) return SOLID;
+  const len = Math.min(0.4, ROAD_DASH_KM * mult / Math.max(km, 1));
+  return [len, len * 0.62];
+}
 const MIN_GAP = 0.22;   // drop a point within this fraction of a line width
 
 function thinPts(pts, minDeg, alt) {
@@ -456,6 +487,7 @@ export function render({ pulseAt = null } = {}) {
       allLegs.push(leg);
       const m = MODES[leg.mode] || MODES.other;
       const W = modeWidth(leg.mode);                   // this mode's thickness
+      const dash = dashFor(m.dash, modeDash(leg.mode));
       const stroke = (dim ? 0.22 : 0.4) * W;
       const tip = dim ? rgba(m.color, 0.3) : lighten(m.color, 0.35);
       const lift = slot(n++, dim);
@@ -470,14 +502,17 @@ export function render({ pulseAt = null } = {}) {
         const min = strokeDeg(caseW) * MIN_GAP;
         const caseAlt = baseAlt + LAYER.roadCase + lift;
         const coreAlt = caseAlt + coreGap();
+        // The casing takes the same pattern as the core, so the two stay in
+        // step and every dash keeps its outline.
+        const rd = roadDashFor(road.km || leg.km, modeDash(leg.mode));
         if (casingVisible()) {
           paths.push({ pts: thinPts(road.pts, min, caseAlt),
                        color: dim ? 'rgba(8,11,17,0.4)' : 'rgb(8,11,17)',
-                       stroke: caseW, legRef: leg });
+                       stroke: caseW, dash: rd, legRef: leg });
         }
         paths.push({ pts: thinPts(road.pts, min, coreAlt),
                      color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.3),
-                     stroke: coreW, legRef: leg });
+                     stroke: coreW, dash: rd, legRef: leg });
         const tail = road.pts[road.pts.length - 2] || road.pts[0];
         arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke,
                                 coreAlt + LAYER.barb));
@@ -489,7 +524,7 @@ export function render({ pulseAt = null } = {}) {
           endLat: leg.to.lat, endLng: leg.to.lon,
           colors: [rgba(m.color, dim ? 0.12 : 0.45), tip],
           alt: Math.max(m.altBase, overAlt) + m.altScale * frac,
-          stroke, dash: m.dash, legRef: leg
+          stroke, dash, legRef: leg
         });
         arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke,
                                 overAlt + LAYER.barb));

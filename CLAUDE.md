@@ -137,16 +137,24 @@ Keep CSV as one file. The user asked for a single local file they control.
 currency: 'USD', units: 'km', roadRoutes: true,
 lineWidth: 1,        // legacy; only seeds lineWidths on an old save
 lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0.4 – 2.5
+lineDash:   { plane: 1, car: 0, train: 1, boat: 1, other: 1 },  // 0 = solid
 trailWidth: 1,       // same, for long-distance trails
 regionHeight: 0.012, // 0 – 0.04, how far visited regions lift off the globe
 pinSize: 1, terrain: false, labels: true, grid: true, trails: false
 ```
 
-Line thickness is **per mode**, read through `modeWidth(mode)` — never
-`settings.lineWidth`, which exists only so an old save carries its single value
-across to all five on first load. `lineWidths` is nested, so anything that
-copies settings must clone it (`freshSettings()`), or every caller mutates
-`DEFAULTS`.
+Line thickness and dash are both **per mode**, read through `modeWidth(mode)`
+and `modeDash(mode)` — never `settings.lineWidth`, which exists only so an old
+save carries its single value across to all five on first load. `lineWidths`
+and `lineDash` are nested, so anything that copies settings must clone them
+(`freshSettings()`), or every caller mutates `DEFAULTS`.
+
+`lineDash` is a multiple of the mode's own pattern in `MODES`, and `0` draws
+solid. Car defaults to solid because a drive almost always follows real roads,
+and `roadRoutes` is on by default — so the stored default keeps the globe
+looking exactly as it did. The knock-on is that a car leg that *fell back* to a
+straight line is now solid where it used to be dashed; raising the car slider
+brings the dashes back, on the road shape and the fallback alike.
 
 `toUnits(km)` and `unitLabel()` handle km/mi. **All user-facing distance must
 go through them** — grep for `haversine` before adding a distance display.
@@ -189,6 +197,13 @@ These cost a lot of debugging. Read before touching `js/globe.js`.
   wider than the spacing between its points bulges at every join. Thinning to
   around a full line width is worse than not thinning: the joins stop
   overlapping and the line beads again.
+- **Dashes are a share of the line's own length, except on roads.** The same
+  pair of fractions gives the same number of dashes on a short hop and a long
+  haul, which is right for an arc drawn as one sweep between two cities. A road
+  is the real shape of the drive, so `roadDashFor()` sizes its dash on the
+  ground (`ROAD_DASH_KM`) instead — a share would hatch a short leg and stripe
+  a long one. The casing takes the core's pattern so every dash keeps its
+  outline. Trails and anything else pass no `dash` and stay solid.
 - **Arrow barbs are sized against the line, not the map.** An arc's stroke is a
   radius in globe units, so it covers `stroke * ARC_KM` of ground; a barb
   shorter than about three of those is a smudge. A leg too short to hold one

@@ -30,6 +30,11 @@ export const DEFAULTS = {
   // wants a different weight from a flight arcing over an ocean, so each mode
   // carries its own.
   lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },
+  // How often the dash repeats, as a multiple of the mode's own pattern.
+  // 0 means a solid line. Car starts solid because a drive almost always
+  // follows real roads, and a road broken into dashes reads as a gap in the
+  // journey rather than as a kind of travel.
+  lineDash: { plane: 1, car: 0, train: 1, boat: 1, other: 1 },
   trailWidth: 1,        // same, for long-distance trails
   regionHeight: 0.012,  // how far visited countries/states lift off the globe
   pinSize: 1,           // multiplier on city dots
@@ -55,7 +60,9 @@ export const state = {
 /** A settings object nobody shares with DEFAULTS — lineWidths is nested, and a
  *  shallow spread would hand out the same object for every caller to mutate. */
 function freshSettings() {
-  return { ...DEFAULTS, lineWidths: { ...DEFAULTS.lineWidths } };
+  return { ...DEFAULTS,
+           lineWidths: { ...DEFAULTS.lineWidths },
+           lineDash: { ...DEFAULTS.lineDash } };
 }
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
@@ -94,6 +101,9 @@ export function load() {
       Object.fromEntries(MODE_KEYS.map(m => [m, seed])),
       saved && typeof saved === 'object' ? saved : {}
     );
+    const dash = (d.settings || {}).lineDash;
+    state.settings.lineDash = Object.assign({ ...DEFAULTS.lineDash },
+      dash && typeof dash === 'object' ? dash : {});
     // drop a stale active id
     if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
     return true;
@@ -567,11 +577,24 @@ export function setModeWidth(mode, v) {
   touch();
 }
 
+/** How often this mode's dash repeats. 0 is a solid line. */
+export function modeDash(mode) {
+  const v = (state.settings.lineDash || {})[mode];
+  return typeof v === 'number' ? v : (DEFAULTS.lineDash[mode] ?? 1);
+}
+
+export function setModeDash(mode, v) {
+  if (!state.settings.lineDash) state.settings.lineDash = { ...DEFAULTS.lineDash };
+  state.settings.lineDash[mode] = v;
+  touch();
+}
+
 /** Reset only the look-and-feel settings, leaving currency and units alone. */
 export function resetDisplay() {
   ['lineWidth', 'trailWidth', 'regionHeight', 'pinSize', 'terrain', 'labels', 'grid']
     .forEach(k => { state.settings[k] = DEFAULTS[k]; });
   state.settings.lineWidths = { ...DEFAULTS.lineWidths };
+  state.settings.lineDash = { ...DEFAULTS.lineDash };
   touch();
 }
 

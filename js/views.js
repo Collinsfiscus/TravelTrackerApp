@@ -585,16 +585,25 @@ const sliderRow = (key, title, value, min, max, step, format, hint) => `
     <div class="hint">${hint}</div>
   </div>`;
 
-/** The same slider, compact and colour-coded, for one way of travelling.
- *  Five of these stacked is already a lot of phone, so they carry no hint. */
-const modeSliderRow = (mode, value, format) => `
+/** One compact slider inside a mode's block. */
+const modeSlider = (mode, prop, label, value, text) => `
   <div class="slider tight">
-    <div class="head"><b style="display:flex;align-items:center;gap:7px">
-      <i class="mode-swatch" style="background:${MODES[mode].color}"></i>${MODES[mode].label}</b>
-      <span id="v-w-${mode}">${format(value)}</span></div>
-    <input type="range" class="set-range" data-mode="${mode}"
-           min="0.4" max="2.5" step="0.1" value="${value}">
+    <div class="head"><b class="sub">${label}</b>
+      <span id="v-${prop}-${mode}">${text}</span></div>
+    <input type="range" class="set-range" data-mode="${mode}" data-prop="${prop}"
+           min="${prop === 'dash' ? 0 : 0.4}" max="2.5" step="0.1" value="${value}">
   </div>`;
+
+/** How heavy and how broken up one way of travelling is drawn. Five of these
+ *  stacked is already a lot of phone, so the hint sits above the whole group. */
+const modeBlock = (mode, width, dash, pct) => `
+  <div class="mode-block">
+    <div class="mode-head"><i class="mode-swatch" style="background:${MODES[mode].color}"></i>${MODES[mode].label}</div>
+    ${modeSlider(mode, 'w', 'Thickness', width, pct(width))}
+    ${modeSlider(mode, 'dash', 'Dashes', dash, dashLabel(dash))}
+  </div>`;
+
+const dashLabel = (v) => (v > 0 ? Math.round(v * 100) + '%' : 'Solid');
 
 /** Trail and peak progress for the dashboard, or nothing if none is logged. */
 function trailBlock() {
@@ -633,9 +642,9 @@ export function settingsHome() {
       </select>
     </div>
 
-    <div class="sect-label">Travel line thickness</div>
-    <div class="hint" style="margin:-2px 0 12px">Each way of travelling is drawn at its own weight. Thin the flights down if the arcs crowd the globe, or thicken a drive so it reads over a filled-in state.</div>
-    ${MODE_KEYS.map(m => modeSliderRow(m, S.modeWidth(m), pct)).join('')}
+    <div class="sect-label">Travel lines</div>
+    <div class="hint" style="margin:-2px 0 12px">Each way of travelling is drawn at its own weight and its own dash. Thin the flights down if the arcs crowd the globe, thicken a drive so it reads over a filled-in state, or set anything to Solid. Dashes are measured along the line, so a short hop and a long haul get the same number of them.</div>
+    ${MODE_KEYS.map(m => modeBlock(m, S.modeWidth(m), S.modeDash(m), pct)).join('')}
     ${sliderRow('trailWidth', 'Trails', st.trailWidth ?? 1, 0.4, 2.5, 0.1, pct,
       'Long-distance trails, when the trails layer is on.')}
 
@@ -668,16 +677,20 @@ export function settingsHome() {
   document.querySelectorAll('.set-range').forEach(inp => {
     inp.addEventListener('input', () => {
       const v = parseFloat(inp.value);
-      const mode = inp.dataset.mode;
+      const mode = inp.dataset.mode, prop = inp.dataset.prop;
+      let text;
       if (mode) {
-        if (!state.settings.lineWidths) state.settings.lineWidths = {};
-        state.settings.lineWidths[mode] = v;
+        const map = prop === 'dash' ? 'lineDash' : 'lineWidths';
+        if (!state.settings[map]) state.settings[map] = {};
+        state.settings[map][mode] = v;
+        text = prop === 'dash' ? dashLabel(v) : pct(v);
       } else {
         state.settings[inp.dataset.key] = v;
+        text = inp.dataset.key === 'regionHeight' ? lift(v) : pct(v);
       }
-      const id = 'v-' + (mode ? 'w-' + mode : inp.dataset.key);
+      const id = 'v-' + (mode ? prop + '-' + mode : inp.dataset.key);
       const out = document.getElementById(id);
-      if (out) out.textContent = inp.dataset.key === 'regionHeight' ? lift(v) : pct(v);
+      if (out) out.textContent = text;
       Globe.render();
     });
     inp.addEventListener('change', () => S.save());

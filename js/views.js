@@ -855,7 +855,11 @@ const TICK = {
     bySlug: Trails.peakListBySlug, progress: Trails.peakProgress, done: S.isSummited,
     act: 'toggle-summit', bulk: 'bulk-summits',
     stat: 'CLIMBED', markAll: 'Mark all climbed',
-    sub: (x) => `${x.ft.toLocaleString()} ft \u00b7 ${Math.round(x.ft * 0.3048).toLocaleString()} m`,
+    // The state leads where there is one: on a list of state high points it
+    // is the thing you are ticking off, and the height is the detail.
+    sub: (x) => [x.state && h(x.state),
+                 `${x.ft.toLocaleString()} ft \u00b7 ${Math.round(x.ft * 0.3048).toLocaleString()} m`]
+                .filter(Boolean).join(' \u00b7 '),
     hint: "Elevations are the Four Thousand Footer Committee's published figures; positions come from OpenStreetMap."
   },
   parks: {
@@ -893,7 +897,7 @@ function tickDetail(kind, slug) {
       <button class="btn sec" data-act="${k.bulk}" data-ids="${ids.join(' ')}" data-on="${p.done === p.of ? '0' : '1'}">
         ${p.done === p.of ? 'Clear all' : k.markAll}</button>
     </div>
-    <div class="hint">${k.hint}</div>
+    <div class="hint">${h(list.note || '') || k.hint}</div>
     ${rows}
   `, { back: trailsHome });
 }

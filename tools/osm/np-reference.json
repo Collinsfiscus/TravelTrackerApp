@@ -1,0 +1,520 @@
+{
+ "slug": "usnp",
+ "name": "US National Parks",
+ "short": "Parks",
+ "color": "#3fb950",
+ "items": [
+  {
+   "id": "np-acadia",
+   "name": "Acadia",
+   "state": "Maine",
+   "lat": 44.40849,
+   "lon": -68.24604,
+   "at": "Hulls Cove Visitor Center"
+  },
+  {
+   "id": "np-arches",
+   "name": "Arches",
+   "state": "Utah",
+   "lat": 38.61654,
+   "lon": -109.61989,
+   "at": "Arches National Park Visitor Center"
+  },
+  {
+   "id": "np-badlands",
+   "name": "Badlands",
+   "state": "South Dakota",
+   "lat": 43.51119,
+   "lon": -102.49594,
+   "at": "Badlands National Park White River Visitor Center"
+  },
+  {
+   "id": "np-big-bend",
+   "name": "Big Bend",
+   "state": "Texas",
+   "lat": 29.32784,
+   "lon": -103.20593,
+   "at": "Panther Junction Visitor Center and Park Headquarters"
+  },
+  {
+   "id": "np-biscayne",
+   "name": "Biscayne",
+   "state": "Florida",
+   "lat": 25.46444,
+   "lon": -80.33478,
+   "at": "Dante Fascell Visitor Center"
+  },
+  {
+   "id": "np-black-canyon-of-the-gunnison",
+   "name": "Black Canyon of the Gunnison",
+   "state": "Colorado",
+   "lat": 38.55504,
+   "lon": -107.68663,
+   "at": "South Rim Visitor Center"
+  },
+  {
+   "id": "np-bryce-canyon",
+   "name": "Bryce Canyon",
+   "state": "Utah",
+   "lat": 37.57066,
+   "lon": -112.17862,
+   "at": "park centre"
+  },
+  {
+   "id": "np-canyonlands",
+   "name": "Canyonlands",
+   "state": "Utah",
+   "lat": 38.1681,
+   "lon": -109.75945,
+   "at": "Canyonlands National Park Visitor Center"
+  },
+  {
+   "id": "np-capitol-reef",
+   "name": "Capitol Reef",
+   "state": "Utah",
+   "lat": 38.06651,
+   "lon": -111.14272,
+   "at": "park centre"
+  },
+  {
+   "id": "np-carlsbad-caverns",
+   "name": "Carlsbad Caverns",
+   "state": "New Mexico",
+   "lat": 32.17543,
+   "lon": -104.4442,
+   "at": "Visitor Center"
+  },
+  {
+   "id": "np-channel-islands",
+   "name": "Channel Islands",
+   "state": "California",
+   "lat": 34.2485,
+   "lon": -119.26656,
+   "at": "Robert J. Lagomarsino Visitor Center at Channel Islands National Park"
+  },
+  {
+   "id": "np-chiricahua",
+   "name": "Chiricahua",
+   "state": "Arizona",
+   "lat": 32.01577,
+   "lon": -109.34541,
+   "at": "park centre"
+  },
+  {
+   "id": "np-congaree",
+   "name": "Congaree",
+   "state": "South Carolina",
+   "lat": 33.82966,
+   "lon": -80.82339,
+   "at": "Harry Hampton Visitor Center"
+  },
+  {
+   "id": "np-crater-lake",
+   "name": "Crater Lake",
+   "state": "Oregon",
+   "lat": 42.89698,
+   "lon": -122.13431,
+   "at": "Steel Visitor Center"
+  },
+  {
+   "id": "np-cuyahoga-valley",
+   "name": "Cuyahoga Valley",
+   "state": "Ohio",
+   "lat": 41.2626,
+   "lon": -81.56031,
+   "at": "Boston Mill Visitor Center - Cuyahoga Valley NP"
+  },
+  {
+   "id": "np-death-valley",
+   "name": "Death Valley",
+   "state": "California",
+   "lat": 36.46192,
+   "lon": -116.86666,
+   "at": "Death Valley National Park Visitor Center"
+  },
+  {
+   "id": "np-denali",
+   "name": "Denali",
+   "state": "Alaska",
+   "lat": 63.73088,
+   "lon": -148.91721,
+   "at": "Denali Visitor Center"
+  },
+  {
+   "id": "np-dry-tortugas",
+   "name": "Dry Tortugas",
+   "state": "Florida",
+   "lat": 24.62789,
+   "lon": -82.87259,
+   "at": "Visitor Center"
+  },
+  {
+   "id": "np-everglades",
+   "name": "Everglades",
+   "state": "Florida",
+   "lat": 25.75694,
+   "lon": -80.76541,
+   "at": "Shark Valley Visitor Center"
+  },
+  {
+   "id": "np-gates-of-the-arctic",
+   "name": "Gates of the Arctic",
+   "state": "Alaska",
+   "lat": 67.75084,
+   "lon": -153.38694,
+   "at": "park centre"
+  },
+  {
+   "id": "np-gateway-arch",
+   "name": "Gateway Arch",
+   "state": "Missouri",
+   "lat": 38.6249,
+   "lon": -90.18667,
+   "at": "Enter Visitor Center"
+  },
+  {
+   "id": "np-glacier-bay",
+   "name": "Glacier Bay",
+   "state": "Alaska",
+   "lat": 58.81431,
+   "lon": -136.86556,
+   "at": "park centre"
+  },
+  {
+   "id": "np-glacier",
+   "name": "Glacier",
+   "state": "Montana",
+   "lat": 48.74731,
+   "lon": -113.43906,
+   "at": "Saint Mary Visitor Center"
+  },
+  {
+   "id": "np-grand-canyon",
+   "name": "Grand Canyon",
+   "state": "Arizona",
+   "lat": 36.05912,
+   "lon": -112.10933,
+   "at": "Grand Canyon Visitor Center (South Rim)"
+  },
+  {
+   "id": "np-grand-teton",
+   "name": "Grand Teton",
+   "state": "Wyoming",
+   "lat": 43.75148,
+   "lon": -110.72233,
+   "at": "Jenny Lake Visitor Center"
+  },
+  {
+   "id": "np-great-basin",
+   "name": "Great Basin",
+   "state": "Nevada",
+   "lat": 39.00562,
+   "lon": -114.21993,
+   "at": "Great Basin National Park Visitor Center"
+  },
+  {
+   "id": "np-great-sand-dunes",
+   "name": "Great Sand Dunes",
+   "state": "Colorado",
+   "lat": 37.73297,
+   "lon": -105.51236,
+   "at": "Great Sand Dunes National Park Visitor Center"
+  },
+  {
+   "id": "np-great-smoky-mountains",
+   "name": "Great Smoky Mountains",
+   "state": "Tennessee",
+   "lat": 35.68565,
+   "lon": -83.53654,
+   "at": "Sugarlands Visitor Center"
+  },
+  {
+   "id": "np-guadalupe-mountains",
+   "name": "Guadalupe Mountains",
+   "state": "Texas",
+   "lat": 31.89433,
+   "lon": -104.82173,
+   "at": "Pine Springs Visitor Center"
+  },
+  {
+   "id": "np-haleakala",
+   "name": "Haleakalā",
+   "state": "Hawaii",
+   "lat": 20.71511,
+   "lon": -156.24981,
+   "at": "Haleakalā Visitor Center"
+  },
+  {
+   "id": "np-hawaii-volcanoes",
+   "name": "Hawaiʻi Volcanoes",
+   "state": "Hawaii",
+   "lat": 19.42958,
+   "lon": -155.25706,
+   "at": "Kīlauea Visitor Center"
+  },
+  {
+   "id": "np-hot-springs",
+   "name": "Hot Springs",
+   "state": "Arkansas",
+   "lat": 34.5106,
+   "lon": -93.05373,
+   "at": "Hot Springs Visitor Center"
+  },
+  {
+   "id": "np-indiana-dunes",
+   "name": "Indiana Dunes",
+   "state": "Indiana",
+   "lat": 41.6338,
+   "lon": -87.05443,
+   "at": "Indiana Dunes Visitor Center"
+  },
+  {
+   "id": "np-isle-royale",
+   "name": "Isle Royale",
+   "state": "Michigan",
+   "lat": 47.12296,
+   "lon": -88.56375,
+   "at": "Isle Royale National Park Visitor Center (Houghton)"
+  },
+  {
+   "id": "np-joshua-tree",
+   "name": "Joshua Tree",
+   "state": "California",
+   "lat": 33.7486,
+   "lon": -115.82396,
+   "at": "Cottonwood Visitor Center"
+  },
+  {
+   "id": "np-katmai",
+   "name": "Katmai",
+   "state": "Alaska",
+   "lat": 58.55614,
+   "lon": -155.77823,
+   "at": "Brooks Camp Visitor Center"
+  },
+  {
+   "id": "np-kenai-fjords",
+   "name": "Kenai Fjords",
+   "state": "Alaska",
+   "lat": 60.1883,
+   "lon": -149.63163,
+   "at": "Exit Glacier Visitor Center"
+  },
+  {
+   "id": "np-kings-canyon",
+   "name": "Kings Canyon",
+   "state": "California",
+   "lat": 36.79084,
+   "lon": -118.67115,
+   "at": "Cedar Grove Visitor Center"
+  },
+  {
+   "id": "np-kobuk-valley",
+   "name": "Kobuk Valley",
+   "state": "Alaska",
+   "lat": 67.39136,
+   "lon": -159.06311,
+   "at": "park centre"
+  },
+  {
+   "id": "np-lake-clark",
+   "name": "Lake Clark",
+   "state": "Alaska",
+   "lat": 60.19738,
+   "lon": -154.32259,
+   "at": "Lake Clark National Park Visitor Center"
+  },
+  {
+   "id": "np-lassen-volcanic",
+   "name": "Lassen Volcanic",
+   "state": "California",
+   "lat": 40.43778,
+   "lon": -121.53383,
+   "at": "Kohm Yah-mah-nee Visitor Center"
+  },
+  {
+   "id": "np-mammoth-cave",
+   "name": "Mammoth Cave",
+   "state": "Kentucky",
+   "lat": 37.18697,
+   "lon": -86.10131,
+   "at": "Mammoth Cave National Park Visitor Center"
+  },
+  {
+   "id": "np-mesa-verde",
+   "name": "Mesa Verde",
+   "state": "Colorado",
+   "lat": 37.25764,
+   "lon": -108.49788,
+   "at": "Far View Visitor Center"
+  },
+  {
+   "id": "np-mount-rainier",
+   "name": "Mount Rainier",
+   "state": "Washington",
+   "lat": 46.78649,
+   "lon": -121.73556,
+   "at": "Visitor Center"
+  },
+  {
+   "id": "np-of-american-samoa",
+   "name": "National Park of American Samoa",
+   "state": "",
+   "lat": -14.22584,
+   "lon": -170.0727,
+   "at": "park centre"
+  },
+  {
+   "id": "np-new-river-gorge",
+   "name": "New River Gorge",
+   "state": "West Virginia",
+   "lat": 37.78322,
+   "lon": -80.89784,
+   "at": "New River Gorge Visitor Center"
+  },
+  {
+   "id": "np-north-cascades",
+   "name": "North Cascades",
+   "state": "Washington",
+   "lat": 48.52609,
+   "lon": -120.64977,
+   "at": "Washington Pass Visitor Center"
+  },
+  {
+   "id": "np-olympic",
+   "name": "Olympic",
+   "state": "Washington",
+   "lat": 48.09933,
+   "lon": -123.42571,
+   "at": "Olympic National Park Visitor Center"
+  },
+  {
+   "id": "np-petrified-forest",
+   "name": "Petrified Forest",
+   "state": "Arizona",
+   "lat": 35.0657,
+   "lon": -109.781,
+   "at": "Petrified Forest Visitor Center"
+  },
+  {
+   "id": "np-pinnacles",
+   "name": "Pinnacles",
+   "state": "California",
+   "lat": 36.49374,
+   "lon": -121.14641,
+   "at": "Pinnacles Visitor Center"
+  },
+  {
+   "id": "np-redwood",
+   "name": "Redwood",
+   "state": "California",
+   "lat": 41.364,
+   "lon": -124.02323,
+   "at": "Prairie Creek Visitor Center"
+  },
+  {
+   "id": "np-rocky-mountain",
+   "name": "Rocky Mountain",
+   "state": "Colorado",
+   "lat": 40.4019,
+   "lon": -105.58649,
+   "at": "Rocky Mountain National Park Visitor Center"
+  },
+  {
+   "id": "np-saguaro",
+   "name": "Saguaro",
+   "state": "Arizona",
+   "lat": 32.25436,
+   "lon": -111.19729,
+   "at": "Red Hills Visitor Center (Saguaro West)"
+  },
+  {
+   "id": "np-sequoia",
+   "name": "Sequoia",
+   "state": "California",
+   "lat": 36.60418,
+   "lon": -118.73206,
+   "at": "Lodgepole Visitor Center"
+  },
+  {
+   "id": "np-shenandoah",
+   "name": "Shenandoah",
+   "state": "Virginia",
+   "lat": 38.87171,
+   "lon": -78.20465,
+   "at": "Dickey Ridge Visitor Center"
+  },
+  {
+   "id": "np-theodore-roosevelt",
+   "name": "Theodore Roosevelt",
+   "state": "North Dakota",
+   "lat": 47.59999,
+   "lon": -103.26008,
+   "at": "Theodore Roosevelt North Unit Visitor Center"
+  },
+  {
+   "id": "np-virgin-islands",
+   "name": "Virgin Islands",
+   "state": "",
+   "lat": 18.33275,
+   "lon": -64.79379,
+   "at": "Virgin Islands National Park Visitor Center"
+  },
+  {
+   "id": "np-voyageurs",
+   "name": "Voyageurs",
+   "state": "Minnesota",
+   "lat": 48.58476,
+   "lon": -93.16113,
+   "at": "Rainy Lake Visitor Center"
+  },
+  {
+   "id": "np-white-sands",
+   "name": "White Sands",
+   "state": "New Mexico",
+   "lat": 32.77967,
+   "lon": -106.17243,
+   "at": "White Sands National Park Visitor Center"
+  },
+  {
+   "id": "np-wind-cave",
+   "name": "Wind Cave",
+   "state": "South Dakota",
+   "lat": 43.55652,
+   "lon": -103.47833,
+   "at": "Wind Cave National Park Visitor Center"
+  },
+  {
+   "id": "np-wrangell-saint-elias",
+   "name": "Wrangell-Saint Elias",
+   "state": "Alaska",
+   "lat": 61.48123,
+   "lon": -142.88529,
+   "at": "Kennecott Visitor Center"
+  },
+  {
+   "id": "np-yellowstone",
+   "name": "Yellowstone",
+   "state": "Wyoming",
+   "lat": 44.45861,
+   "lon": -110.82922,
+   "at": "Old Faithful Visitor Center"
+  },
+  {
+   "id": "np-yosemite",
+   "name": "Yosemite",
+   "state": "California",
+   "lat": 37.87157,
+   "lon": -119.37418,
+   "at": "Yosemite Toulumne Meadows Visitor Center"
+  },
+  {
+   "id": "np-zion",
+   "name": "Zion",
+   "state": "Utah",
+   "lat": 37.20086,
+   "lon": -112.98657,
+   "at": "Zion Canyon Visitor Center"
+  }
+ ]
+}

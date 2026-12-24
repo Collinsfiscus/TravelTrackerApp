@@ -320,8 +320,19 @@ screen.** Two near-copies of that screen would drift apart within a month.
 
 The national parks are one dot each, at the park's main visitor centre rather
 than its centroid — the middle of Dry Tortugas is open sea, and the middle of
-the Grand Canyon is the bottom of it. `tools/osm/parks.py` picks the dot and
-records which parks had to fall back to the centre.
+the Grand Canyon is the bottom of it. `tools/osm/parks.py` picks the dot, keeps
+the name it chose in the item's `at` field so a wrong one is visible rather
+than silent, and reports which parks fell back to the centre. **7 of 64 did**:
+Bryce Canyon, Capitol Reef, Chiricahua, Gates of the Arctic, Glacier Bay, Kobuk
+Valley and American Samoa have no usable visitor centre in OSM within their
+bounds. Their dot is the middle of the park.
+
+Picking the right visitor centre is most of that script, and every rule in it
+was put there by a specific wrong answer — they are listed at the call sites.
+A park's bounding box is not the park: it swallows gateway towns, neighbouring
+NPS units and whole other settlements, and without the real boundary polygons
+(far too big to download for the Alaskan parks) the name, the operator and the
+distance are all there is to go on.
 
 Caveats already disclosed to the user, no need to re-raise: OSM-derived mileages
 run slightly under the official figures (AT 2,116 mi vs the ATC's 2,197);

@@ -88,32 +88,167 @@ def centre_of(e):
     return None, None
 
 
-def in_bounds(lat, lon, b):
-    return (b['minlat'] <= lat <= b['maxlat']) and (b['minlon'] <= lon <= b['maxlon'])
+def in_bounds(lat, lon, b, pad=0.0):
+    return (b['minlat'] - pad <= lat <= b['maxlat'] + pad) and \
+           (b['minlon'] - pad <= lon <= b['maxlon'] + pad)
+
+
+VC_NAME = re.compile(r'visitor (cent(er|re)|information)')
+# Things named after the visitor centre that are not the building: its access
+# road, its car park, the shuttle stop outside it.
+NOT_A_BUILDING = re.compile(
+    r'\b(loop|parking|car park|trail|road|drive|shuttle|stop|overlook|campground|bus|webcam)\b')
+
+
+# Somewhere else's visitor centre. These sit inside or beside a park's
+# bounding box and are not the park's: a refuge next door, a county estate, a
+# state park, the military camp inside Hawaii Volcanoes.
+SOMEONE_ELSES = re.compile(
+    r'national (wildlife refuge|forest|monument|recreation)|state park|'
+    r'\bestate\b|military camp|chamber of commerce|welcome cent')
+
+# The gateway town outside the gate: West Yellowstone, East Glacier. Its
+# visitor centre is the town's, not the park's, and it carries the park's name
+# so strongly that it beat both Old Faithful and Albright on name alone.
+GATEWAY_TOWN = re.compile(r'\b(north|south|east|west)\s+(%s)\b')
+
+
+def is_gateway_town(cand, park):
+    nm = norm(cand['tags'].get('name', ''))
+    words = park_words(park['tags']['name'])
+    return bool(words) and bool(
+        re.search(GATEWAY_TOWN.pattern % '|'.join(map(re.escape, words)), nm))
+
+
+def looks_like_vc(cand):
+    """Is this a visitor centre at all?
+
+    Decided before any ranking, because "which of these is this park's visitor
+    centre" is only a sensible question once the list is visitor centres.
+
+    The name decides it, not `information=visitor_centre`. That tag is applied
+    both too narrowly -- plenty of real ones are tagged only as an office or a
+    building -- and too loosely: trusting it put Acadia's dot on Thunder Hole,
+    and Indiana Dunes' on an environmental learning centre. An unnamed node
+    carrying the tag is still allowed, since there is nothing else to go on and
+    Everglades' Gulf Coast centre is one.
+    """
+    t = cand['tags']
+    nm = norm(t.get('name', ''))
+    if t.get('highway') or t.get('railway') or t.get('amenity') == 'parking':
+        return False
+    if NOT_A_BUILDING.search(nm) or SOMEONE_ELSES.search(nm):
+        return False
+    if not nm:
+        return t.get('information') == 'visitor_centre'
+    return bool(VC_NAME.search(nm))
 
 
 def score(cand, park):
-    """How much this candidate looks like *this* park's main visitor centre."""
+    """Which of a park's visitor centres is the one to put the dot on.
+
+    The park's own name is a bonus, never a requirement. Most visitor centres
+    are named after somewhere inside the park rather than the park -- Steel,
+    Apgar, Logan Pass, Shark Valley -- and requiring the park's name threw all
+    of those away and fell back to the centroid.
+    """
     t = cand['tags']
     nm = norm(t.get('name', ''))
     s = 0
+    if t.get('information') == 'visitor_centre':
+        s += 30
+    if t.get('tourism') == 'information':
+        s += 10
+    if 'National Park Service' in t.get('operator', ''):
+        s += 20
+    # Carrying the park's name counts for a lot: it is what picks the Grand
+    # Canyon's own visitor centre over Pipe Spring National Monument's, which
+    # sits inside the Grand Canyon's bounding box and is also run by the Park
+    # Service, so neither the box nor the operator separates them. The one
+    # thing that reliably borrows a park's name without being the park is a
+    # gateway town, and GATEWAY_TOWN below takes those out first.
     words = park_words(park['tags']['name'])
     if words and all(w in nm for w in words):
-        s += 100                       # "Zion Canyon Visitor Center"
-    elif words and any(w in nm for w in words):
-        s += 55
-    if t.get('information') == 'visitor_centre':
-        s += 30                        # a ranger station is the fallback
-    op = t.get('operator', '')
-    if 'National Park Service' in op:
         s += 25
-    if re.search(r'\bmain\b|\bheadquarters\b', nm):
+    elif words and any(w in nm for w in words):
         s += 10
-    # closer to the middle of the park beats further away, gently
+    if re.search(r'\b(main|headquarters)\b', nm):
+        s += 8
+    # closer to the middle of the park beats further away, scaled to the park:
+    # 25 km off centre is a lot in Pinnacles and nothing in Wrangell-St Elias
     pla, plo = centre_of(park)
-    cla, clo = centre_of(cand)
-    s -= haversine(pla, plo, cla, clo) / 25.0
+    s -= haversine(pla, plo, *centre_of(cand)) / max(8.0, reach(park) / 4)
     return s
+
+
+def stands_up(cand, park):
+    """Is a far-off candidate backed by anything other than being in the box?"""
+    # Scaled to the park, or Katmai's Brooks Camp and Wrangell's Kennecott --
+    # both genuinely inside, both a long way from the middle of an enormous
+    # park -- get thrown out with Haines.
+    d = haversine(*centre_of(park), *centre_of(cand))
+    if d <= max(50, reach(park) * 0.55):
+        return True
+    t = cand['tags']
+    nm = norm(t.get('name', ''))
+    if 'National Park Service' in t.get('operator', ''):
+        return True
+    return any(w in nm for w in park_words(park['tags']['name']))
+
+
+def reach(park):
+    """Half the park's bounding box diagonal, in km -- its rough size."""
+    b = park['bounds']
+    return haversine(b['minlat'], b['minlon'], b['maxlat'], b['maxlon']) / 2
+
+
+def load_cities(proj):
+    """US cities with a state, for naming the state a park's dot sits in.
+
+    More trustworthy near a border than regions.json, which is simplified for
+    drawing: its Mississippi runs west of the Gateway Arch, so the Arch comes
+    out in Illinois. The nearest real city gets St. Louis, Missouri.
+    """
+    out = []
+    with io.open(proj + r'\data\cities.txt', encoding='utf-8') as f:
+        for line in f:
+            p = line.rstrip('\n').split('\t')
+            if len(p) < 6 or p[3] != 'US' or not p[1]:
+                continue
+            try:
+                out.append((p[1], float(p[4]), float(p[5])))
+            except ValueError:
+                pass
+    return out
+
+
+def nearest_city_state(lat, lon, cities, cap_km):
+    best, best_d = '', float('inf')
+    for name, cla, clo in cities:
+        if abs(cla - lat) > 4 or abs(clo - lon) > 5:
+            continue                       # cheap reject before the real maths
+        d = haversine(lat, lon, cla, clo)
+        if d < best_d:
+            best_d, best = d, name
+    return best if best_d <= cap_km else ''
+
+
+def state_for(lat, lon, states, cities):
+    """Which state a park's dot is in.
+
+    The polygons decide. They are right everywhere the park is remote, which
+    is most of them -- Old Faithful is in Wyoming however much closer Idaho
+    Falls happens to be, and Furnace Creek is in California however close
+    Pahrump is.
+
+    They are wrong in one place: a simplified border. regions.json runs the
+    Mississippi west of the Gateway Arch and puts the Arch in Illinois. So a
+    city within 25 km overrules them -- that close, the city's own state is
+    better evidence than a drawing-resolution outline, and no park that is
+    genuinely remote has one.
+    """
+    near = nearest_city_state(lat, lon, cities, 25)
+    return near or state_of(lat, lon, states)
 
 
 def load_states(proj):
@@ -185,17 +320,51 @@ def main(out_path, paths):
 
     print('parks: %d   visitor-centre candidates: %d' % (len(parks), len(cands)))
     states = load_states(PROJ)
+    cities = load_cities(PROJ)
 
     items, fell_back = [], []
     for park in sorted(parks, key=lambda e: e['tags']['name']):
         name = park['tags']['name']
         b = park['bounds']
         pla, plo = centre_of(park)
-        near = [c for c in cands
-                if in_bounds(centre_of(c)[0], centre_of(c)[1], b)
-                and haversine(pla, plo, *centre_of(c)) <= NEAR_KM]
+        # A visitor centre often sits at the park entrance, which can be
+        # outside the boundary, so the box is padded. The allowance grows with
+        # the park: Grand Canyon's is 66 km from the middle of the park, which
+        # a flat 60 km limit threw out.
+        far = max(NEAR_KM, reach(park) * 1.3)
+        ok = [c for c in cands
+              if haversine(pla, plo, *centre_of(c)) <= far and looks_like_vc(c)
+              and not is_gateway_town(c, park)]
+        # Inside the boundary wins outright. Only if a park has nothing inside
+        # it do we look just outside, where an entrance centre may sit -- that
+        # padding is what let Haines' visitor centre stand in for Glacier Bay's.
+        near = [c for c in ok if in_bounds(*centre_of(c), b)]
+        if not near:
+            near = [c for c in ok if in_bounds(*centre_of(c), b, pad=0.08)]
+        # A big park's bounding box swallows whole towns and neighbours, and
+        # their visitor centres are not the park's: an air force base inside
+        # Saguaro's box, the Yurok Tribe's inside Redwood's, Pipe Spring
+        # National Monument inside the Grand Canyon's.
+        #
+        # Two signals narrow it, strongest first. Carrying the park's whole
+        # name is the stronger: nothing else does that once gateway towns are
+        # out. Who runs it comes second, and only second -- running it the
+        # other way round loses the Grand Canyon's own visitor centre, which
+        # has no operator tag, to Pipe Spring's, which has.
+        named = [c for c in near
+                 if all(w in norm(c['tags'].get('name', ''))
+                        for w in park_words(park['tags']['name']) or ['\0'])]
+        nps = [c for c in near if 'National Park Service' in c['tags'].get('operator', '')]
+        near = named or nps or near
         best = max(near, key=lambda c: score(c, park)) if near else None
-        if best is not None and score(best, park) > 25:
+        # A bounding box is not the park. Glacier Bay's box reaches across
+        # Lynn Canal and takes in Haines, 94 km away, whose visitor centre is
+        # the town's. Something far from the middle, run by nobody we can
+        # check, and not named after the park is not evidence enough -- the
+        # park's own centre is a more honest dot than a confident wrong one.
+        if best is not None and not stands_up(best, park):
+            best = None
+        if best is not None:
             lat, lon = centre_of(best)
             src = best['tags'].get('name', 'visitor centre')
         else:
@@ -205,7 +374,7 @@ def main(out_path, paths):
         items.append({
             'id': slug_of(name),
             'name': name.replace(' National Park', ''),
-            'state': state_of(lat, lon, states),
+            'state': state_for(lat, lon, states, cities),
             'lat': round(lat, 5),
             'lon': round(lon, 5),
             'at': src or 'park centre',

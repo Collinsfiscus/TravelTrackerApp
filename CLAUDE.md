@@ -110,6 +110,16 @@ on three trips is one dot, `visitedRegions()` maps stops to region codes.
 **Dates drive order.** Adding a stop with an earlier date re-paths the trip
 automatically. Undated stops keep their insertion order and sort last.
 
+`tripOrder()` is `tripStops()` with each stop paired to the date key it sorted
+under. Two stops sharing a key are tied on date and nothing but their manual
+position separates them — which is exactly when `moveStop()` can do anything,
+and what `canMoveStop()` tells the itinerary's up/down arrows. Moving a stop
+past a *different* date would be undone on the next read, so it is refused and
+the arrow is drawn disabled rather than looking broken.
+
+Every list of trips goes through `tripsByDate()` — newest first, by start date,
+with wholly undated trips at the bottom in creation order.
+
 ### CSV
 
 One file, 19 columns, `type` in the first column discriminating the row:
@@ -125,10 +135,18 @@ Keep CSV as one file. The user asked for a single local file they control.
 
 ```js
 currency: 'USD', units: 'km', roadRoutes: true,
-lineWidth: 1,        // 0.4 – 2.5, multiplier on leg thickness
+lineWidth: 1,        // legacy; only seeds lineWidths on an old save
+lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0.4 – 2.5
+trailWidth: 1,       // same, for long-distance trails
 regionHeight: 0.012, // 0 – 0.04, how far visited regions lift off the globe
 pinSize: 1, terrain: false, labels: true, grid: true, trails: false
 ```
+
+Line thickness is **per mode**, read through `modeWidth(mode)` — never
+`settings.lineWidth`, which exists only so an old save carries its single value
+across to all five on first load. `lineWidths` is nested, so anything that
+copies settings must clone it (`freshSettings()`), or every caller mutates
+`DEFAULTS`.
 
 `toUnits(km)` and `unitLabel()` handle km/mi. **All user-facing distance must
 go through them** — grep for `haversine` before adding a distance display.
@@ -151,9 +169,33 @@ These cost a lot of debugging. Read before touching `js/globe.js`.
   coloured core will cover it if both are opaque. The casings are fully opaque
   and `lighten()` defaults to alpha `0.98`, which puts the core reliably on top.
   Do not "tidy" that 0.98 to 1.
+- **Every line layer gets its own altitude — see `LAYER`.** Coplanar geometry
+  does not pick a winner. When the casing and the core shared one altitude the
+  casing punched through in patches and a drive read as a row of outlined dots.
+  globe.gl offers only one path-altitude accessor for the whole layer, so the
+  altitude rides on the point itself: path points are `[lon, lat, alt]` and
+  `pathPointAlt` is `p => p[2]`.
+- **The casing/core gap has to grow with the camera (`coreGap()`).** Depth
+  precision falls off with distance; a gap that separates them cleanly from a
+  few hundred miles up is below what the depth buffer resolves once the whole
+  planet is on screen, and the beading comes straight back. Past band 1.0 the
+  casing is not drawn at all (`casingVisible()`) — at that size it is a pixel
+  of outline that only causes trouble.
+- **Overlapping lines are staggered by `slot()`.** Two drives down the same
+  interstate, or one flight logged on two trips, still fight on a shared shelf.
+  The active trip's lines start above every other trip's, so the one you are
+  looking at always wins rather than whichever the depth test happened to pick.
+- **Thin a fat line's points, but only a little (`MIN_GAP`, 0.22).** A tube
+  wider than the spacing between its points bulges at every join. Thinning to
+  around a full line width is worse than not thinning: the joins stop
+  overlapping and the line beads again.
+- **Arrow barbs are sized against the line, not the map.** An arc's stroke is a
+  radius in globe units, so it covers `stroke * ARC_KM` of ground; a barb
+  shorter than about three of those is a smudge. A leg too short to hold one
+  (Kyoto to Osaka) gets no barb at all.
 - **Paths must sit above the region fill.** Visited regions extrude to
-  `regionHeight`; paths go to `regionHeight + 0.007` and arrow barbs a little
-  higher again. Change one, change the others.
+  `regionHeight`; everything in `LAYER` is an offset above that. Change one,
+  check the ones above and below it still clear.
 - **There is no bump map.** Several attempts at runtime relief all produced a
   harsh day/night terminator, because globe.gl re-parents its own lights and the
   fix never held. Terrain is a **baked hillshade** swapped in via
@@ -164,6 +206,8 @@ These cost a lot of debugging. Read before touching `js/globe.js`.
 - **Arcs use explicit `arcAltitude`, not `arcAltitudeAutoScale`** — auto-scaling
   sank short legs beneath the region fill.
 - Only walked trail sections get a casing, which halves the tubes on screen.
+- **Unwalked trails and unclimbed peaks are grey, not coloured.** Colour means
+  "been there" everywhere else on the globe. `UNDONE` is the one shade for both.
 
 When changing anything visual, measure. `window.__globe.renderer().info.render`
 gives draw calls and triangles; count frames over ~2.5 s for fps.
@@ -197,7 +241,7 @@ state line gets a group per crossing, which is deliberate.
 
 ## Service worker
 
-`sw.js`, cache `atlas-v9`. **Network-first for the app shell, cache-first for
+`sw.js`, cache `atlas-v10`. **Network-first for the app shell, cache-first for
 `/data/`, `/vendor/` and `/assets/`.** It was cache-first throughout and served
 stale JS and CSS for an entire debugging session. Bump `CACHE` when shipping
 changes to cached assets.

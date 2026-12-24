@@ -9,11 +9,14 @@
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
 import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
-         isHiked, isSummited } from './store.js';
+         isHiked, isSummited, modeWidth } from './store.js';
 import * as Routes from './routes.js';
 import * as Trails from './trails.js';
 
 const OCEAN = '#0e141f';
+// What an unwalked trail and an unclimbed peak are drawn in -- the same dead
+// grey the baked texture gives a country nobody has been to.
+const UNDONE = '#8b949e';
 
 let globe = null;
 let regions = [];              // every country / US state shape
@@ -75,7 +78,11 @@ export function initGlobe(el, geojson, h = {}) {
     .pathPointLng(p => p[0])
     .pathColor('color')
     .pathStroke(d => d.stroke)
-    .pathPointAlt(0.019)   // re-set from settings on every render
+    // Altitude rides on the point itself as a third number, [lon, lat, alt].
+    // globe.gl only offers one altitude accessor for the whole layer, and the
+    // casing, the core, a road and a trail all need to sit at their own height
+    // or they fight for depth — see LAYER below.
+    .pathPointAlt(p => p[2])
     .pathTransitionDuration(0)
     .onPathClick(d => {
       if (d.secRef) { if (hooks.onSection) hooks.onSection(d.secRef, d.trailRef); }
@@ -168,6 +175,87 @@ const trailScale = () => Math.max(0.6, Math.min(10, altBand * 7));
 // states is just as invisible at a fixed width as a trail is.
 const roadScale = () => Math.max(0.6, Math.min(9, altBand * 7));
 
+/*
+ * How tall each kind of line floats above the visited-country fill.
+ *
+ * Everything the globe draws on the ground used to share one altitude, and
+ * coplanar geometry does not pick a winner: the dark casing punched through
+ * its own coloured core in patches, which is what turned a drive into a row
+ * of outlined dots. Each layer now gets its own shelf, in drawing order, and
+ * the gaps are wide enough that no two of them ever meet.
+ *
+ * Change one of these and check the ones above and below it still clear.
+ */
+const LAYER = {
+  trailFaint: 0.0030,   // a trail you have not walked
+  trailCase:  0.0042,   // dark casing under a walked section; core sits a
+                        //   coreGap() above it, not on a fixed shelf
+  roadCase:   0.0082,
+  pin:        0.0220,
+  leg:        0.0280,   // straight legs: flights, trains, boats
+  barb:       0.0012    // added on top of whatever the leg sits at
+};
+
+/*
+ * How far the coloured core floats over its own dark casing.
+ *
+ * This cannot be a constant. Depth precision falls away with distance, and a
+ * gap that separates the two cleanly from a few hundred miles up is below
+ * what the depth buffer can resolve once the whole planet is on screen — at
+ * which point the casing starts punching through again and the line beads.
+ * So the gap grows with the camera.
+ */
+const coreGap = () => 0.0007 * (1 + altBand);
+
+/*
+ * Pulled back far enough and the casing is a pixel of outline on a line three
+ * pixels wide: it adds nothing, and it is the thing most likely to fight. So
+ * past this band it is simply not drawn, which also halves the tubes on the
+ * busiest view.
+ */
+const casingVisible = () => altBand <= 1.0;
+
+/*
+ * Two lines on top of each other still fight, even on the same shelf — two
+ * drives down the same interstate, or the same flight logged on two trips.
+ * Each leg is nudged onto its own sub-shelf by its position in the draw, and
+ * the trip you are looking at starts above every trip you are not, so the
+ * active line is always the one on top rather than whichever won the toss.
+ */
+const SLOTS = 4, SLOT_H = 0.0010;
+const slot = (n, dim) => (dim ? 0 : SLOTS * SLOT_H) + (n % SLOTS) * SLOT_H;
+
+/*
+ * A fat line over a dense polyline bulges at every vertex: the round join at
+ * each point is as wide as the line, so a hundred points three miles apart
+ * under a line twenty miles wide reads as a string of beads. Dropping points
+ * that are closer together than the line is wide costs no visible shape and
+ * leaves a clean stroke.
+ *
+ * Only a fraction of the width, though. Thin to about the line width and the
+ * round joins stop overlapping, which beads the line all over again -- the
+ * very thing this is here to stop.
+ *
+ * The stroke is a screen-space width, so its footprint on the ground grows
+ * with the camera; strokeDeg converts, calibrated by eye at altitude 0.9.
+ */
+const strokeDeg = (stroke) => stroke * 0.057 * (1 + altBand);
+const MIN_GAP = 0.22;   // drop a point within this fraction of a line width
+
+function thinPts(pts, minDeg, alt) {
+  const at = (p) => [p[0], p[1], alt];
+  if (pts.length < 3 || minDeg <= 0) return pts.map(at);
+  const out = [at(pts[0])];
+  let last = pts[0];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const dx = (pts[i][0] - last[0]) * Math.cos(pts[i][1] * Math.PI / 180);
+    const dy = pts[i][1] - last[1];
+    if (Math.hypot(dx, dy) >= minDeg) { out.push(at(pts[i])); last = pts[i]; }
+  }
+  out.push(at(pts[pts.length - 1]));
+  return out;
+}
+
 /** Push the look-and-feel settings into the renderer. */
 export function applyDisplay() {
   if (!globe) return;
@@ -180,8 +268,8 @@ export function applyDisplay() {
   const grid = st.grid !== false;
   if (grid !== lastGrid) { lastGrid = grid; globe.showGraticules(grid); }
 
-  // keep routes clear of the fill however tall the user makes it
-  globe.pathPointAlt(regionH() + 0.007);
+  // Path altitudes are baked into the points by render(), which re-runs on
+  // every settings change, so there is nothing to push here but the fill.
   globe.polygonAltitude(() => regionH());
 }
 
@@ -204,6 +292,9 @@ function resize() {
 
 // ------------------------------------------------- arrowhead geometry -----
 const R2D = 180 / Math.PI, D2R = Math.PI / 180, EARTH_KM = 6371;
+// An arc's stroke is a tube radius in globe units, where the globe is 100
+// across its radius -- so one unit of stroke is this many kilometres of ground.
+const ARC_KM = EARTH_KM / 100;
 
 /** Compass bearing you'd set off on, going from a to b. */
 function bearing(aLat, aLon, bLat, bLon) {
@@ -231,11 +322,26 @@ function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt) {
   const gap = 2 * Math.asin(Math.min(1, Math.sqrt(
     Math.sin((toLat - fromLat) * D2R / 2) ** 2 +
     Math.cos(fromLat * D2R) * Math.cos(toLat * D2R) * Math.sin((toLon - fromLon) * D2R / 2) ** 2))) * EARTH_KM;
-  const len = Math.max(50, Math.min(500, gap * 0.09));
-  return [back - 26, back + 26].map(b => {
+  // A barb is a direction marker, not a feature of the journey. The old one
+  // ran to 500 km, which at any zoom that fits a trip on screen is a wedge
+  // bigger than most countries; this is about a third of that.
+  //
+  // The floor is not a flat number of kilometres but a multiple of how thick
+  // the line is. An arc's stroke is a radius in globe units, so it covers
+  // stroke * 63.7 km of ground: a barb shorter than about three times that
+  // disappears into its own round end cap and the V reads as a blob.
+  //
+  // And a leg can be too short to carry one at all. Kyoto to Osaka is 40 km,
+  // narrower than the line drawing it is thick, so any barb that fitted would
+  // be a smudge over the city dot. Those legs get no arrow; where they are
+  // going is not in doubt.
+  const thick = stroke * ARC_KM;
+  if (gap < thick * 3.2) return [];
+  const len = Math.min(gap * 0.4, Math.max(thick * 2.8, Math.min(170, gap * 0.045)));
+  return [back - 30, back + 30].map(b => {
     const [la, lo] = project(toLat, toLon, b, len);
     return { startLat: la, startLng: lo, endLat: toLat, endLng: toLon,
-             colors: [colour, colour], alt, stroke: stroke * 0.85,
+             colors: [colour, colour], alt, stroke: stroke * 0.72,
              dash: [1, 0], isBarb: true };
   });
 }
@@ -262,10 +368,9 @@ export function render({ pulseAt = null } = {}) {
   applyDisplay();
 
   const st = state.settings;
-  const W = typeof st.lineWidth === 'number' ? st.lineWidth : 1;   // leg thickness
   const PS = typeof st.pinSize === 'number' ? st.pinSize : 1;      // dot size
+  const TW = typeof st.trailWidth === 'number' ? st.trailWidth : 1;
   const baseAlt = regionH();
-  const overAlt = baseAlt + 0.009;                                 // just clear of the fill
   const act = activeTrip();
   const visited = visitedRegions();      // key -> {cities:Set, trips:Set}
 
@@ -329,7 +434,7 @@ export function render({ pulseAt = null } = {}) {
   const pts = [...places.values()].map(p => ({
     lat: p.lat, lng: p.lon,
     color: p.dim ? rgba(p.color, 0.3) : p.color,
-    alt: baseAlt + 0.004,
+    alt: baseAlt + LAYER.pin,
     radius: Math.min(0.4, 0.22 + 0.05 * (p.visits - 1)) * PS,
     stopId: p.stopId
   }));
@@ -344,27 +449,41 @@ export function render({ pulseAt = null } = {}) {
 
   // --- legs --------------------------------------------------------------
   const allLegs = [];
+  let n = 0;                 // running count, so each leg lands on its own shelf
   trips.forEach(t => {
     const dim = act && act.id !== t.id;
     tripLegs(t.id).forEach(leg => {
       allLegs.push(leg);
       const m = MODES[leg.mode] || MODES.other;
+      const W = modeWidth(leg.mode);                   // this mode's thickness
       const stroke = (dim ? 0.22 : 0.4) * W;
       const tip = dim ? rgba(m.color, 0.3) : lighten(m.color, 0.35);
+      const lift = slot(n++, dim);
       const road = state.settings.roadRoutes !== false && leg.mode === 'car' ? Routes.routeFor(leg) : null;
 
       if (road) {
         // follow the actual roads instead of cutting across country
         // dark casing under a bright core, so the road reads over a filled state
         const RS = roadScale() * W;
-        paths.push({ pts: road.pts, color: dim ? 'rgba(8,11,17,0.4)' : 'rgb(8,11,17)',
-                     stroke: (dim ? 0.38 : 0.62) * RS, legRef: leg });
-        paths.push({ pts: road.pts, color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.45),
-                     stroke: (dim ? 0.22 : 0.44) * RS, legRef: leg });
+        const caseW = (dim ? 0.38 : 0.62) * RS;
+        const coreW = (dim ? 0.20 : 0.38) * RS;
+        const min = strokeDeg(caseW) * MIN_GAP;
+        const caseAlt = baseAlt + LAYER.roadCase + lift;
+        const coreAlt = caseAlt + coreGap();
+        if (casingVisible()) {
+          paths.push({ pts: thinPts(road.pts, min, caseAlt),
+                       color: dim ? 'rgba(8,11,17,0.4)' : 'rgb(8,11,17)',
+                       stroke: caseW, legRef: leg });
+        }
+        paths.push({ pts: thinPts(road.pts, min, coreAlt),
+                     color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.3),
+                     stroke: coreW, legRef: leg });
         const tail = road.pts[road.pts.length - 2] || road.pts[0];
-        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke, overAlt));
+        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke,
+                                coreAlt + LAYER.barb));
       } else {
         const frac = Math.min(1, leg.km / 20015);        // 1 = halfway round the world
+        const overAlt = baseAlt + LAYER.leg + lift;
         arcs.push({
           startLat: leg.from.lat, startLng: leg.from.lon,
           endLat: leg.to.lat, endLng: leg.to.lon,
@@ -372,40 +491,53 @@ export function render({ pulseAt = null } = {}) {
           alt: Math.max(m.altBase, overAlt) + m.altScale * frac,
           stroke, dash: m.dash, legRef: leg
         });
-        arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke, overAlt));
+        arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke,
+                                overAlt + LAYER.barb));
       }
     });
   });
 
   // Trails and peak lists ride on the same layers as the trips.
+  // A section you have not walked, or a summit you have not stood on, is drawn
+  // in the same dead grey an unvisited country gets. Colour means "been there"
+  // everywhere else on this globe, and a trail should not be the exception —
+  // the route is still there to aim at, it just isn't yours yet.
   if (st.trails) {
     Trails.trails().forEach(t => {
       t.sections.forEach(sec => {
         const done = isHiked(sec.id);
         // A trail is thousands of miles long but only a few feet wide, so the
         // stroke is set for legibility at continental zoom, not to scale.
-        const TS = trailScale() * W;
+        const TS = trailScale() * TW;
         // Only a walked section gets a casing. The rest are faint by design and
         // do not need to pop, and it halves the number of tubes on screen.
-        if (done) paths.push({ pts: sec.pts, color: 'rgb(8,11,17)',
-                               stroke: 0.6 * TS, secRef: sec, trailRef: t });
-        paths.push({ pts: sec.pts,
-                     color: done ? lighten(t.color, 0.35) : rgba(t.color, 0.62),
-                     stroke: (done ? 0.4 : 0.25) * TS, secRef: sec, trailRef: t });
+        if (done) {
+          const caseW = 0.6 * TS;
+          const caseAlt = baseAlt + LAYER.trailCase;
+          if (casingVisible()) {
+            paths.push({ pts: thinPts(sec.pts, strokeDeg(caseW) * MIN_GAP, caseAlt),
+                         color: 'rgb(8,11,17)', stroke: caseW, secRef: sec, trailRef: t });
+          }
+          paths.push({ pts: thinPts(sec.pts, strokeDeg(0.4 * TS) * MIN_GAP, caseAlt + coreGap()),
+                       color: lighten(t.color, 0.35), stroke: 0.4 * TS, secRef: sec, trailRef: t });
+        } else {
+          paths.push({ pts: thinPts(sec.pts, strokeDeg(0.25 * TS) * MIN_GAP, baseAlt + LAYER.trailFaint),
+                       color: rgba(UNDONE, 0.34), stroke: 0.25 * TS, secRef: sec, trailRef: t });
+        }
       });
     });
     Trails.peakLists().forEach(pl => {
       pl.items.forEach(pk => {
         const done = isSummited(pk.id);
         pts.push({ lat: pk.lat, lng: pk.lon,
-                   color: done ? lighten(pl.color, 0.25) : rgba(pl.color, 0.35),
-                   alt: baseAlt + 0.004,
+                   color: done ? lighten(pl.color, 0.25) : rgba(UNDONE, 0.5),
+                   alt: baseAlt + LAYER.pin,
                    radius: (done ? 0.13 : 0.09) * PS, peakRef: pk, listRef: pl });
       });
     });
   }
 
-  globe.labelAltitude(baseAlt + 0.018);
+  globe.labelAltitude(baseAlt + 0.026);
   globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);
 
   if (state.settings.roadRoutes !== false) Routes.ensureRoutes(allLegs);

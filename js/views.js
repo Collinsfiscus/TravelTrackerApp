@@ -45,7 +45,7 @@ let lastMode = localStorage.getItem('atlas.lastMode') || 'plane';
 
 // =========================================================== trip picker ==
 export function tripPicker() {
-  const rows = state.trips.map(t => {
+  const rows = S.tripsByDate().map(t => {
     const n = S.tripStops(t.id).length;
     return `<button class="row-card ${state.activeTripId === t.id ? 'active' : ''}" data-act="pick-trip" data-id="${t.id}">
       <span class="lead" style="background:${t.color}22;color:${t.color}">●</span>
@@ -200,6 +200,12 @@ export function tripDetail(id) {
   const ccs = new Set(stops.map(s => s.cc).filter(Boolean));
 
   const dated = S.tripIsDated(id);
+  const order = S.tripOrder(id);
+  // Dates drive the order, so an arrow can only ever swap a city with a
+  // neighbour that sorts under the same date — two cities on one day, or any
+  // two on a trip with no dates at all. Anywhere else it would be a button
+  // that does nothing, so it is drawn disabled.
+  const ties = order.filter((x, i) => S.canMoveStop(order, i, 1)).length;
   const rows = stops.map((s, i) => {
     const leg = i > 0 ? legs[i - 1] : null;
     const sub = [
@@ -207,10 +213,12 @@ export function tripDetail(id) {
       s.date ? fmtDate(s.date) : null,
       leg ? dist(leg.km) + (leg.onRoad ? ' by road' : '') : null
     ].filter(Boolean).join(' · ');
-    // Dates drive the order, so the arrows only make sense on undated cities.
-    const arrows = s.date ? `<span class="pin-date" title="Ordered by its date">📅</span>` : `
-        <button class="cost-del" data-act="move-stop" data-id="${s.id}" data-dir="-1" ${i === 0 ? 'disabled style="opacity:.25"' : ''}>↑</button>
-        <button class="cost-del" data-act="move-stop" data-id="${s.id}" data-dir="1" ${i === stops.length - 1 ? 'disabled style="opacity:.25"' : ''}>↓</button>`;
+    const up = S.canMoveStop(order, i, -1), down = S.canMoveStop(order, i, 1);
+    const arrow = (dir, glyph, on) =>
+      `<button class="cost-del" data-act="move-stop" data-id="${s.id}" data-dir="${dir}"
+        title="${on ? 'Move ' + (dir < 0 ? 'up' : 'down') : 'Its date fixes it here'}"
+        ${on ? '' : 'disabled style="opacity:.2"'}>${glyph}</button>`;
+    const arrows = arrow(-1, '↑', up) + arrow(1, '↓', down);
     return `
     <div class="row-card">
       <span class="lead" style="color:${MODES[s.mode]?.color || '#8b949e'}">${i === 0 ? `<span style="color:${t.color}">◉</span>` : modeIcon(s.mode)}</span>
@@ -233,7 +241,9 @@ export function tripDetail(id) {
     <div class="sect-label">Itinerary</div>
     ${rows || '<div class="empty"><b>No cities yet</b>Add the first one below.</div>'}
     ${stops.length ? `<div class="note">${dated
-      ? 'Cities with a date sit wherever that date puts them — add one out of order and it slots into place on its own. Undated cities stay where you put them.'
+      ? 'Cities with a date sit wherever that date puts them — add one out of order and it slots into place on its own. ' +
+        (ties ? 'Where two share a date the arrows decide which comes first.'
+              : 'Give two cities the same date and the arrows will let you order those by hand.')
       : 'Reorder with the arrows, or give a city a date and the trip will order itself.'}</div>` : ''}
 
     <div class="btn-row">
@@ -295,17 +305,22 @@ export function tripsList() {
       <div class="btn-row"><button class="btn" data-act="new-trip">Create your first trip</button></div>
     `);
   }
-  const rows = state.trips.map(t => {
+  // Newest first. What you logged last week is what you want to open, not the
+  // trip you typed in first.
+  const ordered = S.tripsByDate();
+  const rows = ordered.map(t => {
     const stops = S.tripStops(t.id);
     const km = S.tripLegs(t.id).reduce((a, l) => a + l.km, 0);
-    const span = [stops.find(s => s.date)?.date, [...stops].reverse().find(s => s.date)?.date].filter(Boolean);
+    const sp = S.tripSpan(t.id);
     return `<button class="row-card" data-act="open-trip" data-id="${t.id}">
       <span class="lead" style="background:${t.color}22;color:${t.color}">●</span>
       <span class="mid"><span class="t">${h(t.name)}</span>
-        <span class="s">${stops.length} cities · ${dist(km)} km${span.length ? ' · ' + fmtDate(span[0]) : ''}</span></span>
+        <span class="s">${stops.length} ${stops.length === 1 ? 'city' : 'cities'} · ${dist(km)}${sp ? ' · ' + fmtDate(sp.start) : ''}</span></span>
       <span class="end">›</span></button>`;
   }).join('');
+  const undated = ordered.filter(t => !S.tripSpan(t.id)).length;
   sheet.open('Trips', rows + `
+    ${undated ? `<div class="note">Newest first, by the date the trip started. ${undated === 1 ? 'One trip has' : undated + ' trips have'} no dates yet, so ${undated === 1 ? 'it sits' : 'they sit'} at the bottom.</div>` : ''}
     <div class="btn-row"><button class="btn" data-act="new-trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New trip</button></div>`);
 }
 
@@ -570,6 +585,17 @@ const sliderRow = (key, title, value, min, max, step, format, hint) => `
     <div class="hint">${hint}</div>
   </div>`;
 
+/** The same slider, compact and colour-coded, for one way of travelling.
+ *  Five of these stacked is already a lot of phone, so they carry no hint. */
+const modeSliderRow = (mode, value, format) => `
+  <div class="slider tight">
+    <div class="head"><b style="display:flex;align-items:center;gap:7px">
+      <i class="mode-swatch" style="background:${MODES[mode].color}"></i>${MODES[mode].label}</b>
+      <span id="v-w-${mode}">${format(value)}</span></div>
+    <input type="range" class="set-range" data-mode="${mode}"
+           min="0.4" max="2.5" step="0.1" value="${value}">
+  </div>`;
+
 /** Trail and peak progress for the dashboard, or nothing if none is logged. */
 function trailBlock() {
   if (!Trails.loaded()) return '';
@@ -607,9 +633,13 @@ export function settingsHome() {
       </select>
     </div>
 
+    <div class="sect-label">Travel line thickness</div>
+    <div class="hint" style="margin:-2px 0 12px">Each way of travelling is drawn at its own weight. Thin the flights down if the arcs crowd the globe, or thicken a drive so it reads over a filled-in state.</div>
+    ${MODE_KEYS.map(m => modeSliderRow(m, S.modeWidth(m), pct)).join('')}
+    ${sliderRow('trailWidth', 'Trails', st.trailWidth ?? 1, 0.4, 2.5, 0.1, pct,
+      'Long-distance trails, when the trails layer is on.')}
+
     <div class="sect-label">The globe</div>
-    ${sliderRow('lineWidth', 'Travel line thickness', st.lineWidth, 0.4, 2.5, 0.1, pct,
-      'How heavy the plane, car, train and boat lines are drawn.')}
     ${sliderRow('regionHeight', 'Visited country height', st.regionHeight, 0, 0.04, 0.002, lift,
       'How far a visited country or state lifts off the globe. Set it to Flat and the fill sits flush with the surface.')}
     ${sliderRow('pinSize', 'City dot size', st.pinSize, 0.5, 2.2, 0.1, pct,
@@ -637,11 +667,17 @@ export function settingsHome() {
   // live preview while dragging
   document.querySelectorAll('.set-range').forEach(inp => {
     inp.addEventListener('input', () => {
-      const key = inp.dataset.key;
       const v = parseFloat(inp.value);
-      state.settings[key] = v;
-      const out = document.getElementById('v-' + key);
-      if (out) out.textContent = key === 'regionHeight' ? lift(v) : pct(v);
+      const mode = inp.dataset.mode;
+      if (mode) {
+        if (!state.settings.lineWidths) state.settings.lineWidths = {};
+        state.settings.lineWidths[mode] = v;
+      } else {
+        state.settings[inp.dataset.key] = v;
+      }
+      const id = 'v-' + (mode ? 'w-' + mode : inp.dataset.key);
+      const out = document.getElementById(id);
+      if (out) out.textContent = inp.dataset.key === 'regionHeight' ? lift(v) : pct(v);
       Globe.render();
     });
     inp.addEventListener('change', () => S.save());

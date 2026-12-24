@@ -25,7 +25,12 @@ export const DEFAULTS = {
   currency: 'USD',
   units: 'km',          // 'km' | 'mi'
   roadRoutes: true,     // follow real roads for car legs
-  lineWidth: 1,         // multiplier on leg thickness, 0.4 – 2.5
+  lineWidth: 1,         // legacy single multiplier; only seeds lineWidths below
+  // Thickness per way of travelling, 0.4 – 2.5. A drive drawn on real roads
+  // wants a different weight from a flight arcing over an ocean, so each mode
+  // carries its own.
+  lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },
+  trailWidth: 1,        // same, for long-distance trails
   regionHeight: 0.012,  // how far visited countries/states lift off the globe
   pinSize: 1,           // multiplier on city dots
   terrain: false,       // shaded relief on the globe
@@ -44,8 +49,14 @@ export const state = {
   activeTripId: null, // null = show everything
   hiked: [],          // ids of trail sections walked, e.g. 'at-014'
   summits: [],        // ids of peaks bagged, e.g. 'nh48-01'
-  settings: { ...DEFAULTS }
+  settings: freshSettings()
 };
+
+/** A settings object nobody shares with DEFAULTS — lineWidths is nested, and a
+ *  shallow spread would hand out the same object for every caller to mutate. */
+function freshSettings() {
+  return { ...DEFAULTS, lineWidths: { ...DEFAULTS.lineWidths } };
+}
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
 
@@ -73,7 +84,16 @@ export function load() {
     state.activeTripId = d.activeTripId ?? null;
     state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
     state.summits = Array.isArray(d.summits) ? d.summits : [];
-    state.settings = Object.assign({ ...DEFAULTS }, d.settings || {});
+    state.settings = Object.assign(freshSettings(), d.settings || {});
+    // Line thickness used to be one number for every mode. Carry that value
+    // across as the starting point for all five, so nobody's globe changes
+    // weight the first time they open the new build.
+    const saved = (d.settings || {}).lineWidths;
+    const seed = typeof state.settings.lineWidth === 'number' ? state.settings.lineWidth : 1;
+    state.settings.lineWidths = Object.assign(
+      Object.fromEntries(MODE_KEYS.map(m => [m, seed])),
+      saved && typeof saved === 'object' ? saved : {}
+    );
     // drop a stale active id
     if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
     return true;
@@ -115,6 +135,25 @@ export function deleteTrip(id) {
 export const getTrip = (id) => state.trips.find(t => t.id === id) || null;
 export const activeTrip = () => getTrip(state.activeTripId);
 
+/**
+ * Every trip, most recent first, by the date it started.
+ *
+ * This is the order every list of trips uses. A trip with no dates on it at
+ * all has nothing to sort by, so those sit at the bottom in the order they
+ * were created rather than being scattered through the dated ones.
+ */
+export function tripsByDate() {
+  return state.trips
+    .map((t, i) => ({ t, i, start: (tripSpan(t.id) || {}).start || '' }))
+    .sort((a, b) => {
+      if (a.start && b.start) return a.start < b.start ? 1 : a.start > b.start ? -1 : a.i - b.i;
+      if (a.start) return -1;
+      if (b.start) return 1;
+      return a.i - b.i;
+    })
+    .map(x => x.t);
+}
+
 // --------------------------------------------------------------- stops ----
 /**
  * A trip's cities in travel order.
@@ -126,8 +165,18 @@ export const activeTrip = () => getTrip(state.activeTripId);
  * stay attached to that part of the trip.
  */
 export function tripStops(tripId) {
+  return tripOrder(tripId).map(x => x.s);
+}
+
+/**
+ * The same order, but each city paired with the date key it sorted under.
+ *
+ * Two cities with the same key are tied — nothing but their manual position
+ * separates them — which is exactly when the up/down arrows can do something.
+ */
+export function tripOrder(tripId) {
   const list = state.stops.filter(s => s.tripId === tripId).sort((a, b) => a.seq - b.seq);
-  if (!list.some(s => s.date)) return list;
+  if (!list.some(s => s.date)) return list.map((s, i) => ({ s, key: '', i }));
 
   let carry = '';
   const keyed = list.map((s, i) => {
@@ -135,7 +184,7 @@ export function tripStops(tripId) {
     return { s, key: s.date || carry, i };
   });
   keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.i - b.i);
-  return keyed.map(x => x.s);
+  return keyed;
 }
 
 /** True once any city on the trip has a date, i.e. dates drive the order. */
@@ -180,15 +229,35 @@ export function deleteStop(id) {
   touch();
 }
 
+/**
+ * Nudge a city one place up or down the itinerary.
+ *
+ * Dates still win, so this can only swap a city with a neighbour that sorts
+ * under the same date — two cities on one day, or any two on an undated trip.
+ * Moving past a different date would be undone the moment the list is read
+ * again, which looks like a broken button, so it is refused here and the
+ * arrow is drawn disabled. Returns true when something actually moved.
+ */
 export function moveStop(id, dir) {
   const s = state.stops.find(x => x.id === id);
-  if (!s) return;
-  const list = tripStops(s.tripId);
-  const i = list.findIndex(x => x.id === id);
+  if (!s) return false;
+  const order = tripOrder(s.tripId);
+  const i = order.findIndex(x => x.s.id === id);
   const j = i + dir;
-  if (j < 0 || j >= list.length) return;
-  [list[i].seq, list[j].seq] = [list[j].seq, list[i].seq];
+  if (i < 0 || j < 0 || j >= order.length || order[j].key !== order[i].key) return false;
+  // Renumber along the displayed order, which for a dated trip is already the
+  // date order: seq then means the same thing it did, minus the swap.
+  const list = order.map(x => x.s);
+  list.splice(j, 0, list.splice(i, 1)[0]);
+  list.forEach((st, n) => { st.seq = n; });
   touch();
+  return true;
+}
+
+/** Whether moveStop(id, dir) would do anything — drives the arrow's state. */
+export function canMoveStop(order, i, dir) {
+  const j = i + dir;
+  return j >= 0 && j < order.length && order[j].key === order[i].key;
 }
 
 function reseq(tripId) {
@@ -486,10 +555,23 @@ export function setSetting(key, value) {
   touch();
 }
 
+/** Thickness multiplier for one way of travelling. */
+export function modeWidth(mode) {
+  const v = (state.settings.lineWidths || {})[mode];
+  return typeof v === 'number' ? v : 1;
+}
+
+export function setModeWidth(mode, v) {
+  if (!state.settings.lineWidths) state.settings.lineWidths = { ...DEFAULTS.lineWidths };
+  state.settings.lineWidths[mode] = v;
+  touch();
+}
+
 /** Reset only the look-and-feel settings, leaving currency and units alone. */
 export function resetDisplay() {
-  ['lineWidth', 'regionHeight', 'pinSize', 'terrain', 'labels', 'grid']
+  ['lineWidth', 'trailWidth', 'regionHeight', 'pinSize', 'terrain', 'labels', 'grid']
     .forEach(k => { state.settings[k] = DEFAULTS[k]; });
+  state.settings.lineWidths = { ...DEFAULTS.lineWidths };
   touch();
 }
 

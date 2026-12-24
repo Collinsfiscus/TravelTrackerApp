@@ -119,7 +119,9 @@ document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', (
 $('#sheet-close').addEventListener('click', closeSheet);
 $('#scrim').addEventListener('click', closeSheet);
 $('#sheet-back').addEventListener('click', () => backFn && backFn());
-$('#fab').addEventListener('click', () => show(V.addCity));
+// On "All trips" there is no trip to add a city to, and the first thing you
+// want from that view is a new trip. So the button follows the chip.
+$('#fab').addEventListener('click', () => show(S.activeTrip() ? V.addCity : V.newTrip));
 $('#trip-chip').addEventListener('click', () => { setTab('trips'); show(V.tripPicker); });
 $('#btn-settings').addEventListener('click', () => { setTab('data'); show(V.settingsHome); });
 
@@ -141,6 +143,8 @@ function refreshChip() {
   $('#trip-chip-name').textContent = t ? t.name : 'All trips';
   $('#trip-chip-dot').style.background = t ? t.color : 'var(--accent)';
   $('#trip-chip-dot').style.boxShadow = `0 0 0 3px ${(t ? t.color : '#4fd1c5')}2e`;
+  $('#fab-label').textContent = t ? 'Add city' : 'Add trip';
+  $('#fab').setAttribute('aria-label', t ? 'Add a city' : 'Add a trip');
 }
 
 function refreshLegend() {
@@ -247,7 +251,13 @@ const ACTIONS = {
     show(V.tripDetail, tripId);
   },
 
-  'move-stop': (b) => { S.moveStop(b.dataset.id, +b.dataset.dir); },
+  // The store's change hook redraws the sheet from the top, which on a long
+  // itinerary throws you away from the row you just nudged.
+  'move-stop': (b) => {
+    const y = bodyEl ? bodyEl.scrollTop : 0;
+    S.moveStop(b.dataset.id, +b.dataset.dir);
+    if (bodyEl) bodyEl.scrollTop = y;
+  },
 
   // ---- costs
   'open-costs': (b) => show(V.costEditor, b.dataset.id),

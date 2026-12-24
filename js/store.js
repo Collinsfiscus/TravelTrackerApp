@@ -26,15 +26,11 @@ export const DEFAULTS = {
   units: 'km',          // 'km' | 'mi'
   roadRoutes: true,     // follow real roads for car legs
   lineWidth: 1,         // legacy single multiplier; only seeds lineWidths below
-  // Thickness per way of travelling, 0.4 – 2.5. A drive drawn on real roads
-  // wants a different weight from a flight arcing over an ocean, so each mode
-  // carries its own.
-  lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },
-  // How often the dash repeats, as a multiple of the mode's own pattern.
-  // 0 means a solid line. Car starts solid because a drive almost always
-  // follows real roads, and a road broken into dashes reads as a gap in the
-  // journey rather than as a kind of travel.
-  lineDash: { plane: 1, car: 0, train: 1, boat: 1, other: 1 },
+  // Three dials per way of travelling, every mode with the same three. All of
+  // them are multiples of the look defined in MODES, so 1 is "as designed".
+  lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0.4 – 2.5
+  lineDash:   { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = solid
+  arrowSizes: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = none
   trailWidth: 1,        // same, for long-distance trails
   regionHeight: 0.012,  // how far visited countries/states lift off the globe
   pinSize: 1,           // multiplier on city dots
@@ -43,6 +39,13 @@ export const DEFAULTS = {
   grid: true,           // graticule lines
   trails: false         // long-distance trails and peak lists on the globe
 };
+
+/**
+ * The per-mode display dials. Every way of travelling carries the same three,
+ * so the Settings screen can lay them out identically and anything reading
+ * them can treat them alike.
+ */
+export const MODE_MAPS = ['lineWidths', 'lineDash', 'arrowSizes'];
 
 export const TRIP_COLORS = ['#4fd1c5', '#f0883e', '#58a6ff', '#f2545b', '#a371f7', '#3fb950', '#ffd166', '#ff8fab', '#7dd3fc', '#c0caf5'];
 
@@ -60,9 +63,9 @@ export const state = {
 /** A settings object nobody shares with DEFAULTS — lineWidths is nested, and a
  *  shallow spread would hand out the same object for every caller to mutate. */
 function freshSettings() {
-  return { ...DEFAULTS,
-           lineWidths: { ...DEFAULTS.lineWidths },
-           lineDash: { ...DEFAULTS.lineDash } };
+  const out = { ...DEFAULTS };
+  MODE_MAPS.forEach(k => { out[k] = { ...DEFAULTS[k] }; });
+  return out;
 }
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
@@ -95,15 +98,15 @@ export function load() {
     // Line thickness used to be one number for every mode. Carry that value
     // across as the starting point for all five, so nobody's globe changes
     // weight the first time they open the new build.
-    const saved = (d.settings || {}).lineWidths;
     const seed = typeof state.settings.lineWidth === 'number' ? state.settings.lineWidth : 1;
-    state.settings.lineWidths = Object.assign(
-      Object.fromEntries(MODE_KEYS.map(m => [m, seed])),
-      saved && typeof saved === 'object' ? saved : {}
-    );
-    const dash = (d.settings || {}).lineDash;
-    state.settings.lineDash = Object.assign({ ...DEFAULTS.lineDash },
-      dash && typeof dash === 'object' ? dash : {});
+    MODE_MAPS.forEach(k => {
+      // lineWidths falls back to the one old number; the rest to their default
+      const base = k === 'lineWidths'
+        ? Object.fromEntries(MODE_KEYS.map(m => [m, seed]))
+        : { ...DEFAULTS[k] };
+      const was = (d.settings || {})[k];
+      state.settings[k] = Object.assign(base, was && typeof was === 'object' ? was : {});
+    });
     // drop a stale active id
     if (state.activeTripId && !state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = null;
     return true;
@@ -565,36 +568,28 @@ export function setSetting(key, value) {
   touch();
 }
 
-/** Thickness multiplier for one way of travelling. */
-export function modeWidth(mode) {
-  const v = (state.settings.lineWidths || {})[mode];
-  return typeof v === 'number' ? v : 1;
+export function modeSetting(map, mode) {
+  const v = (state.settings[map] || {})[mode];
+  return typeof v === 'number' ? v : (DEFAULTS[map][mode] ?? 1);
 }
 
-export function setModeWidth(mode, v) {
-  if (!state.settings.lineWidths) state.settings.lineWidths = { ...DEFAULTS.lineWidths };
-  state.settings.lineWidths[mode] = v;
+export function setModeSetting(map, mode, v) {
+  if (!state.settings[map]) state.settings[map] = { ...DEFAULTS[map] };
+  state.settings[map][mode] = v;
   touch();
 }
 
+export const modeWidth = (mode) => modeSetting('lineWidths', mode);
 /** How often this mode's dash repeats. 0 is a solid line. */
-export function modeDash(mode) {
-  const v = (state.settings.lineDash || {})[mode];
-  return typeof v === 'number' ? v : (DEFAULTS.lineDash[mode] ?? 1);
-}
-
-export function setModeDash(mode, v) {
-  if (!state.settings.lineDash) state.settings.lineDash = { ...DEFAULTS.lineDash };
-  state.settings.lineDash[mode] = v;
-  touch();
-}
+export const modeDash  = (mode) => modeSetting('lineDash', mode);
+/** How big this mode's direction arrow is. 0 draws none. */
+export const modeArrow = (mode) => modeSetting('arrowSizes', mode);
 
 /** Reset only the look-and-feel settings, leaving currency and units alone. */
 export function resetDisplay() {
   ['lineWidth', 'trailWidth', 'regionHeight', 'pinSize', 'terrain', 'labels', 'grid']
     .forEach(k => { state.settings[k] = DEFAULTS[k]; });
-  state.settings.lineWidths = { ...DEFAULTS.lineWidths };
-  state.settings.lineDash = { ...DEFAULTS.lineDash };
+  MODE_MAPS.forEach(k => { state.settings[k] = { ...DEFAULTS[k] }; });
   touch();
 }
 

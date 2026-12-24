@@ -147,24 +147,28 @@ Keep CSV as one file. The user asked for a single local file they control.
 currency: 'USD', units: 'km', roadRoutes: true,
 lineWidth: 1,        // legacy; only seeds lineWidths on an old save
 lineWidths: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0.4 – 2.5
-lineDash:   { plane: 1, car: 0, train: 1, boat: 1, other: 1 },  // 0 = solid
+lineDash:   { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = solid
+arrowSizes: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = no arrow
 trailWidth: 1,       // same, for long-distance trails
 regionHeight: 0.012, // 0 – 0.04, how far visited regions lift off the globe
 pinSize: 1, terrain: false, labels: true, grid: true, trails: false
 ```
 
-Line thickness and dash are both **per mode**, read through `modeWidth(mode)`
-and `modeDash(mode)` — never `settings.lineWidth`, which exists only so an old
-save carries its single value across to all five on first load. `lineWidths`
-and `lineDash` are nested, so anything that copies settings must clone them
-(`freshSettings()`), or every caller mutates `DEFAULTS`.
+**Every way of travelling carries the same three dials**, listed in
+`MODE_MAPS` and read through `modeSetting(map, mode)` — or its three named
+wrappers `modeWidth`, `modeDash`, `modeArrow`. Never read `settings.lineWidth`,
+which exists only so an old save carries its single value across to all five on
+first load. All three maps are nested, so anything that copies settings must
+clone them (`freshSettings()` walks `MODE_MAPS`), or every caller mutates
+`DEFAULTS`. Settings renders them from one `MODE_DIALS` table, so adding a
+fourth dial is a row there plus an entry in `MODE_MAPS`.
 
 `lineDash` is a multiple of the mode's own pattern in `MODES`, and `0` draws
-solid. Car defaults to solid because a drive almost always follows real roads,
-and `roadRoutes` is on by default — so the stored default keeps the globe
-looking exactly as it did. The knock-on is that a car leg that *fell back* to a
-straight line is now solid where it used to be dashed; raising the car slider
-brings the dashes back, on the road shape and the fallback alike.
+solid. It is a dash *length*, so a bigger number means longer dashes and fewer
+of them — the slider says "Dash length" rather than density for that reason.
+`arrowSizes` scales the direction arrow and `0` draws none; the leg still has
+the last word, since an arrow past about half the journey stops reading as a
+mark on the line.
 
 `toUnits(km)` and `unitLabel()` handle km/mi. **All user-facing distance must
 go through them** — grep for `haversine` before adding a distance display.

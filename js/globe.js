@@ -9,7 +9,7 @@
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
 import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
-         isHiked, isSummited, modeWidth, modeDash } from './store.js';
+         isHiked, isSummited, modeWidth, modeDash, modeArrow } from './store.js';
 import * as Routes from './routes.js';
 import * as Trails from './trails.js';
 
@@ -378,7 +378,8 @@ function project(lat, lon, brng, km) {
  * Two short barbs at the destination, forming a V that points the way you
  * travelled. Drawn as ordinary arcs, so there is nothing to animate.
  */
-function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt, span) {
+function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt, span, size = 1) {
+  if (!(size > 0)) return [];                            // arrows off for this mode
   const back = bearing(toLat, toLon, fromLat, fromLon);   // points back down the leg
   // `span` is how long the journey is, for sizing. It is normally just the
   // distance between the two points given, but a road's chevron is drawn
@@ -402,7 +403,11 @@ function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt, span) {
   // going is not in doubt.
   const thick = stroke * ARC_KM;
   if (gap < thick * 3.2) return [];
-  const len = Math.min(gap * 0.4, Math.max(thick * 2.8, Math.min(170, gap * 0.045)));
+  // The size dial scales what the leg would otherwise get, then the leg has
+  // the last word: an arrow longer than about half the journey stops reading
+  // as a mark on the line and starts reading as the line.
+  const want = Math.max(thick * 2.8, Math.min(170, gap * 0.045)) * size;
+  const len = Math.min(gap * 0.45, want);
   return [back - 30, back + 30].map(b => {
     const [la, lo] = project(toLat, toLon, b, len);
     // apex and both ends on the same shelf, so the barb lies flat
@@ -558,7 +563,7 @@ export function render({ pulseAt = null } = {}) {
         const a = pointAlong(road.pts, 0.48), c = pointAlong(road.pts, 0.58);
         arcs.push(...arrowBarbs(a[1], a[0], c[1], c[0],
                                 dim ? rgba(m.color, 0.45) : m.color,
-                                stroke, coreAlt + LAYER.barb, leg.km));
+                                stroke, coreAlt + LAYER.barb, leg.km, modeArrow(leg.mode)));
       } else {
         const frac = Math.min(1, leg.km / 20015);        // 1 = halfway round the world
         const endAlt = baseAlt + LAYER.leg + lift;
@@ -572,7 +577,7 @@ export function render({ pulseAt = null } = {}) {
           stroke, dash, legRef: leg
         });
         arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke,
-                                endAlt + LAYER.barb));
+                                endAlt + LAYER.barb, 0, modeArrow(leg.mode)));
       }
     });
   });

@@ -585,25 +585,39 @@ const sliderRow = (key, title, value, min, max, step, format, hint) => `
     <div class="hint">${hint}</div>
   </div>`;
 
-/** One compact slider inside a mode's block. */
-const modeSlider = (mode, prop, label, value, text) => `
-  <div class="slider tight">
-    <div class="head"><b class="sub">${label}</b>
-      <span id="v-${prop}-${mode}">${text}</span></div>
-    <input type="range" class="set-range" data-mode="${mode}" data-prop="${prop}"
-           min="${prop === 'dash' ? 0 : 0.4}" max="2.5" step="0.1" value="${value}">
-  </div>`;
+const asPct = (v) => Math.round(v * 100) + '%';
+const dashLabel  = (v) => (v > 0 ? asPct(v) : 'Solid');
+const arrowLabel = (v) => (v > 0 ? asPct(v) : 'None');
 
-/** How heavy and how broken up one way of travelling is drawn. Five of these
- *  stacked is already a lot of phone, so the hint sits above the whole group. */
-const modeBlock = (mode, width, dash, pct) => `
+/**
+ * The three dials every way of travelling has, in the same order with the same
+ * ranges, so one block reads like the next. `map` is the settings map in the
+ * store; `id` only has to be unique within a mode, for the readout's element.
+ */
+const MODE_DIALS = [
+  { map: 'lineWidths', id: 'w',     label: 'Thickness', min: 0.4, fmt: asPct },
+  { map: 'lineDash',   id: 'dash',  label: 'Dash length', min: 0, fmt: dashLabel },
+  { map: 'arrowSizes', id: 'arrow', label: 'Arrows',    min: 0,   fmt: arrowLabel }
+];
+
+const modeSlider = (mode, dial) => {
+  const v = S.modeSetting(dial.map, mode);
+  return `
+  <div class="slider tight">
+    <div class="head"><b class="sub">${dial.label}</b>
+      <span id="v-${dial.id}-${mode}">${dial.fmt(v)}</span></div>
+    <input type="range" class="set-range" data-mode="${mode}" data-map="${dial.map}" data-id="${dial.id}"
+           min="${dial.min}" max="2.5" step="0.1" value="${v}">
+  </div>`;
+};
+
+/** How one way of travelling is drawn. Five of these stacked is already a lot
+ *  of phone, so the hint sits above the whole group rather than on each. */
+const modeBlock = (mode) => `
   <div class="mode-block">
     <div class="mode-head"><i class="mode-swatch" style="background:${MODES[mode].color}"></i>${MODES[mode].label}</div>
-    ${modeSlider(mode, 'w', 'Thickness', width, pct(width))}
-    ${modeSlider(mode, 'dash', 'Dashes', dash, dashLabel(dash))}
+    ${MODE_DIALS.map(d => modeSlider(mode, d)).join('')}
   </div>`;
-
-const dashLabel = (v) => (v > 0 ? Math.round(v * 100) + '%' : 'Solid');
 
 /** Trail and peak progress for the dashboard, or nothing if none is logged. */
 function trailBlock() {
@@ -643,8 +657,8 @@ export function settingsHome() {
     </div>
 
     <div class="sect-label">Travel lines</div>
-    <div class="hint" style="margin:-2px 0 12px">Each way of travelling is drawn at its own weight and its own dash. Thin the flights down if the arcs crowd the globe, thicken a drive so it reads over a filled-in state, or set anything to Solid. Dashes are measured along the line, so a short hop and a long haul get the same number of them.</div>
-    ${MODE_KEYS.map(m => modeBlock(m, S.modeWidth(m), S.modeDash(m), pct)).join('')}
+    <div class="hint" style="margin:-2px 0 12px">Every way of travelling has the same three dials. Thin the flights down if the arcs crowd the globe, thicken a drive so it reads over a filled-in state, set a dash to Solid, or turn a direction arrow off altogether.</div>
+    ${MODE_KEYS.map(modeBlock).join('')}
     ${sliderRow('trailWidth', 'Trails', st.trailWidth ?? 1, 0.4, 2.5, 0.1, pct,
       'Long-distance trails, when the trails layer is on.')}
 
@@ -677,18 +691,19 @@ export function settingsHome() {
   document.querySelectorAll('.set-range').forEach(inp => {
     inp.addEventListener('input', () => {
       const v = parseFloat(inp.value);
-      const mode = inp.dataset.mode, prop = inp.dataset.prop;
-      let text;
+      const mode = inp.dataset.mode;
+      let text, id;
       if (mode) {
-        const map = prop === 'dash' ? 'lineDash' : 'lineWidths';
-        if (!state.settings[map]) state.settings[map] = {};
-        state.settings[map][mode] = v;
-        text = prop === 'dash' ? dashLabel(v) : pct(v);
+        const dial = MODE_DIALS.find(d => d.map === inp.dataset.map);
+        if (!state.settings[dial.map]) state.settings[dial.map] = {};
+        state.settings[dial.map][mode] = v;
+        text = dial.fmt(v);
+        id = 'v-' + dial.id + '-' + mode;
       } else {
         state.settings[inp.dataset.key] = v;
         text = inp.dataset.key === 'regionHeight' ? lift(v) : pct(v);
+        id = 'v-' + inp.dataset.key;
       }
-      const id = 'v-' + (mode ? prop + '-' + mode : inp.dataset.key);
       const out = document.getElementById(id);
       if (out) out.textContent = text;
       Globe.render();

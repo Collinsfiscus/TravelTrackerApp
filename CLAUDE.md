@@ -175,8 +175,17 @@ lineDash:   { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = solid
 arrowSizes: { plane: 1, car: 1, train: 1, boat: 1, other: 1 },  // 0 = no arrow
 trailWidth: 1,       // same, for long-distance trails
 regionHeight: 0.012, // 0 – 0.04, how far visited regions lift off the globe
-pinSize: 1, terrain: false, labels: true, grid: true, trails: false
+pinSize: 1, terrain: false, labels: true, grid: true, trails: false,
+allPaths: true       // travel lines while the chip is on All trips
 ```
+
+`allPaths` is the top bar's lines button (`#btn-paths`), and it is an All-trips
+control only — `refreshChip` hides the button when a trip is picked out, and
+`render` ignores the setting there, because a single trip with its lines off is
+a few bare dots. Every trip at once is the crowded view, and sometimes you want
+where you have been without how you got there. The legs still go into
+`allLegs`, so the legend and anything counting legs is unaffected: this hides
+them, it does not forget them.
 
 **Every way of travelling carries the same three dials**, listed in
 `MODE_MAPS` and read through `modeSetting(map, mode)` — or its three named

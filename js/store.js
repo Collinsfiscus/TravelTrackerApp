@@ -37,7 +37,12 @@ export const DEFAULTS = {
   terrain: false,       // shaded relief on the globe
   labels: true,         // city names on the active trip
   grid: true,           // graticule lines
-  trails: false         // long-distance trails and peak lists on the globe
+  trails: false,        // long-distance trails and peak lists on the globe
+  // Travel lines while the chip is on All trips. Every trip at once is the
+  // one view that gets genuinely crowded, and sometimes you only want to see
+  // where you have been rather than how you got there. A single trip always
+  // draws its lines -- hiding them there would leave nothing to look at.
+  allPaths: true
 };
 
 /**

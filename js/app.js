@@ -130,6 +130,12 @@ $('#btn-spin').addEventListener('click', (e) => {
   e.currentTarget.classList.toggle('on', on);
 });
 
+// Travel lines on or off, and only while the chip is on All trips -- see
+// refreshChip, which is what shows and hides this button.
+$('#btn-paths').addEventListener('click', () => {
+  S.setSetting('allPaths', S.state.settings.allPaths === false);
+});
+
 $('#btn-focus').addEventListener('click', () => {
   const t = S.activeTrip();
   const stops = t ? S.tripStops(t.id) : state.stops;
@@ -145,6 +151,13 @@ function refreshChip() {
   $('#trip-chip-dot').style.boxShadow = `0 0 0 3px ${(t ? t.color : '#4fd1c5')}2e`;
   $('#fab-label').textContent = t ? 'Add city' : 'Add trip';
   $('#fab').setAttribute('aria-label', t ? 'Add a city' : 'Add a trip');
+  // The lines button belongs to All trips. One trip on its own is never the
+  // crowded case, and turning its lines off would leave bare dots.
+  const paths = $('#btn-paths'), on = state.settings.allPaths !== false;
+  paths.hidden = !!t;
+  paths.classList.toggle('on', on);
+  paths.setAttribute('aria-pressed', String(on));
+  paths.title = on ? 'Hide travel lines' : 'Show travel lines';
 }
 
 function refreshLegend() {

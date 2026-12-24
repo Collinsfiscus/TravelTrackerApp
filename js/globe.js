@@ -531,10 +531,16 @@ export function render({ pulseAt = null } = {}) {
   // --- legs --------------------------------------------------------------
   const allLegs = [];
   let n = 0;                 // running count, so each leg lands on its own shelf
+  // Lines off is an All-trips thing only: with one trip picked out they are
+  // the point of the screen. allLegs still fills, so the legend and anything
+  // else counting legs is unchanged -- this hides them, it does not forget
+  // them.
+  const drawPaths = act || state.settings.allPaths !== false;
   trips.forEach(t => {
     const dim = act && act.id !== t.id;
     tripLegs(t.id).forEach(leg => {
       allLegs.push(leg);
+      if (!drawPaths) return;
       const m = MODES[leg.mode] || MODES.other;
       const W = modeWidth(leg.mode);                   // this mode's thickness
       const dash = dashFor(m.dash, modeDash(leg.mode));

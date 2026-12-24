@@ -403,6 +403,33 @@ export function costEditor(id) {
 // ============================================================== dashboard ==
 const MOON_KM = 384400, EQUATOR_KM = 40075, NY_LA_KM = 3940;
 
+/** Nights away, by country.
+ *
+ *  A better brag than the city count, and it needs nothing new stored: the
+ *  dates are already there. See nightsByCountry for what counts as a night --
+ *  the short version is the gap between consecutive dated stops, so the day
+ *  you fly home is not a night away.
+ */
+function nightsBlock(range) {
+  const nights = S.nightsByCountry(range || {});
+  if (!nights.size) return '';
+  const names = G.allCountryNames();
+  const rows = [...nights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const max = rows[0][1];
+  const total = [...nights.values()].reduce((a, b) => a + b, 0);
+  return `
+    <div class="sect-label">Nights away</div>
+    <div class="bars">
+      ${rows.map(([cc, n]) => `
+        <div class="bar-row">
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${G.flag(cc)} ${h(names[cc] || cc)}</span>
+          <span class="bar-track"><span class="bar-fill" style="width:${n / max * 100}%;background:var(--accent)"></span></span>
+          <span class="bar-val">${n}</span>
+        </div>`).join('')}
+    </div>
+    <div class="note">${total} ${total === 1 ? 'night' : 'nights'} away in all, counted between dated stops.</div>`;
+}
+
 function analyse() {
   const stops = state.stops;
   const countries = S.visitedCountries();
@@ -532,6 +559,8 @@ export function stats() {
           <span class="bar-val">${info.cities.size}</span>
         </div>`).join('')}
     </div>
+
+    ${nightsBlock()}
 
     <div class="sect-label">Records</div>
     <div class="records">

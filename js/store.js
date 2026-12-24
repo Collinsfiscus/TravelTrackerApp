@@ -479,6 +479,36 @@ export function tripDaysWithin(tripId, from, to) {
 /** Trips with at least one date on them. */
 export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
 
+/** Nights spent in each country, keyed by country code.
+ *
+ *  A stop records where you arrived, not how long you stayed, so the stay is
+ *  the gap to the next dated stop on that trip -- those nights belong to the
+ *  country you were already in. The last stop of a trip ends it and so counts
+ *  nothing: there is no following date to measure against, and inventing one
+ *  would mean guessing when the user got home.
+ *
+ *  Two cities on one day give that day's first city nothing, which is right.
+ *  Undated stops are skipped rather than guessed at.
+ *
+ *  from/to clip each gap rather than dropping it, so a trip running across New
+ *  Year is split between the two years instead of landing wholly in one.
+ */
+export function nightsByCountry({ from = '', to = '' } = {}) {
+  const lo = from ? asDate(from).getTime() : -Infinity;
+  const hi = to ? asDate(to).getTime() : Infinity;
+  const out = new Map();
+  state.trips.forEach(t => {
+    const dated = tripStops(t.id).filter(s => s.date);
+    for (let i = 0; i < dated.length - 1; i++) {
+      const a = Math.max(asDate(dated[i].date).getTime(), lo);
+      const b = Math.min(asDate(dated[i + 1].date).getTime(), hi);
+      const n = Math.round((b - a) / DAY);
+      if (n > 0) out.set(dated[i].cc, (out.get(dated[i].cc) || 0) + n);
+    }
+  });
+  return out;
+}
+
 // -------------------------------------------------------- trails & peaks ----
 // Progress is kept as a plain list of ids. The trail geometry lives in
 // data/trails.json and is never copied into a save, so a route correction

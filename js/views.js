@@ -132,6 +132,15 @@ export function confirmCity(city, tripId) {
   const stops = S.tripStops(tripId);
   const prev = stops[stops.length - 1];
   const km = prev ? S.haversine(prev.lat, prev.lon, city.lat, city.lon) : 0;
+  // A date box opens on whatever it holds, and on today when it holds nothing
+  // -- the wrong month entirely for a trip you are writing up afterwards. So
+  // it starts on the trip's latest date, which on "add another city" is the
+  // one you just typed. Same day rather than the next: several cities in a
+  // day is the common case, and the itinerary's arrows exist to order them.
+  // A trip with no dated stops has nothing to go on and stays empty, which
+  // also leaves a trip you never date undated.
+  const span = S.tripSpan(tripId);
+  const carried = span ? span.end : '';
 
   sheet.open(h(city.name), `
     <div class="row-card" style="margin-bottom:16px">
@@ -141,7 +150,7 @@ export function confirmCity(city, tripId) {
     </div>
 
     <div class="field">
-      <label>${prev ? `How did you get here from ${h(prev.city)}? · ${dist(km)} km` : 'How did you get there?'}</label>
+      <label>${prev ? `How did you get here from ${h(prev.city)}? · ${dist(km)}` : 'How did you get there?'}</label>
       <div class="modes" id="mode-pick">
         ${MODE_KEYS.map(m => `<button class="mode" data-mode="${m}" data-act="set-mode" aria-pressed="${m === lastMode}">
           ${modeIcon(m)}<span>${MODES[m].label}</span></button>`).join('')}
@@ -149,8 +158,8 @@ export function confirmCity(city, tripId) {
     </div>
 
     <div class="field">
-      <label>Date <span class="muted" style="font-weight:400">(optional)</span></label>
-      <input type="date" id="stop-date" value="">
+      <label>Date <span class="muted" style="font-weight:400">${carried ? 'from the last stop' : '(optional)'}</span></label>
+      <input type="date" id="stop-date" value="${h(carried)}">
     </div>
 
     <div class="btn-row">

@@ -120,6 +120,13 @@ on three trips is one dot, `visitedRegions()` maps stops to region codes.
 **Dates drive order.** Adding a stop with an earlier date re-paths the trip
 automatically. Undated stops keep their insertion order and sort last.
 
+Add city seeds its date box from `tripSpan(id).end`, the trip's latest dated
+stop — a date input opens on whatever it holds, and on *today* when it holds
+nothing, which is the wrong month entirely for a trip being written up
+afterwards. Same day rather than the next: several cities in one day is the
+common case, and the itinerary's arrows exist to order them. A trip with no
+dated stops stays empty, so a trip you never date stays undated.
+
 `tripOrder()` is `tripStops()` with each stop paired to the date key it sorted
 under. Two stops sharing a key are tied on date and nothing but their manual
 position separates them — which is exactly when `moveStop()` can do anything,

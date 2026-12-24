@@ -403,6 +403,20 @@ peak and park lists have taken purple and green — and every colour out there
 already means "been". It is drawn outside the trails block, because a wish is
 not a tick list and should not vanish with the trails layer.
 
+The dashboard's **On foot** block shows every list — the three trails, both
+peak lists and the parks, six rows — once you have started *anything*. It used
+to hide untouched ones, which meant a list could not tell you it existed. With
+nothing ticked anywhere the block does not render at all, so a new dashboard
+is a record rather than a list of chores.
+
+That block also **fetches `trails.json` itself** when there is progress to
+draw, because it is lazy and was otherwise present or absent depending on
+whether you had visited the Trails tab first. With nothing ticked it does not
+fetch: the block would render empty either way and 100 KB to decide that is
+not worth it. `ensureTrails` shares one promise, so this never doubles the
+layer's own load, and the redraw checks the Dashboard is still on screen
+before replacing it.
+
 ## The backup nag
 
 `localStorage` is the only copy of the user's log. Clearing website data takes

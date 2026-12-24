@@ -701,22 +701,44 @@ const modeBlock = (mode) => `
 
 /** Trail and peak progress for the dashboard, or nothing if none is logged. */
 function trailBlock() {
-  if (!Trails.loaded()) return '';
+  // trails.json is lazy and only fetched when the Trails layer or tab asks
+  // for it, which meant this block existed or not depending on whether you
+  // had been to another tab first -- the dashboard would quietly omit
+  // progress the user definitely had. So fetch it here too, but only when
+  // there is progress to draw: with nothing ticked anywhere the block would
+  // render empty regardless, and 100 KB to decide that is not worth it. The
+  // promise is shared, so this never doubles up with the layer's own load.
+  if (!Trails.loaded()) {
+    if (state.hiked.length || state.summits.length || state.parks.length) {
+      // Only redraw if the Dashboard is still what is on screen -- the fetch
+      // can land after the user has moved on, and re-rendering then would
+      // yank them back to a screen they had left.
+      Trails.ensureTrails(() => {
+        const title = document.getElementById('sheet-title');
+        if (document.body.classList.contains('sheet-open') &&
+            title && title.textContent === 'Dashboard') stats();
+      });
+    }
+    return '';
+  }
   const { trails: ts, peaks: ps, parks: ks } = Trails.allProgress();
-  // Only lists you have actually started show up, so an untouched one does
-  // not sit at 0% on the dashboard forever.
-  const started = (xs) => xs.filter(x => x.done);
-  if (!started(ts).length && !started(ps).length && !started(ks).length) return '';
+  // Nothing started anywhere means no section at all -- a dashboard that
+  // opens on six empty bars is a list of chores, not a record of anything.
+  // But once you are on the board, every list shows, the untouched ones
+  // included: the point of this block is where you stand on all of them, and
+  // a list that only appears after you have started it cannot tell you it
+  // exists. Six rows in total, which is a section rather than a wall.
+  if (![...ts, ...ps, ...ks].some(x => x.done)) return '';
   const tickRow = (x) => `
     <div class="bar-row"><span>${h(x.list.short || x.list.name)}</span>
       ${bar(x.pct, x.list.color)}
       <span class="bar-val">${x.done}/${x.of}</span></div>`;
-  const rows = started(ts).map(x => `
+  const rows = ts.map(x => `
     <div class="bar-row"><span>${h(x.trail.name.replace(/ Trail$/, ''))}</span>
       ${bar(x.pct, x.trail.color)}
       <span class="bar-val">${mi(x.mi)} mi</span></div>`).join('')
-    + started(ps).map(tickRow).join('')
-    + started(ks).map(tickRow).join('');
+    + ps.map(tickRow).join('')
+    + ks.map(tickRow).join('');
   return `<div class="sect-label">On foot</div><div class="bars">${rows}</div>`;
 }
 

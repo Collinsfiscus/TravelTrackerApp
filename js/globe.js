@@ -63,7 +63,15 @@ export function initGlobe(el, geojson, h = {}) {
     // --- travel legs -----------------------------------------------------
     .arcsData([])
     .arcColor('colors')
+    // arcAltitude is the APEX of the arc, not a shelf to lay it on. Both ends
+    // default to the surface, so an arc given a high altitude leaps up and
+    // comes back down -- fine for a flight, a near-vertical spike on a 70 km
+    // arrow barb. alt0 sets both ends; a barb sets it equal to its apex and so
+    // lies flat, and a leg sets it just clear of the raised country fill so it
+    // does not disappear into the ground at the city it arrives at.
     .arcAltitude(d => d.alt)
+    .arcStartAltitude(d => d.alt0 || 0)
+    .arcEndAltitude(d => d.alt0 || 0)
     .arcStroke(d => d.stroke)
     .arcDashLength(d => d.dash[0])
     .arcDashGap(d => d.dash[1])
@@ -196,8 +204,9 @@ const LAYER = {
   trailCase:  0.0042,   // dark casing under a walked section; core sits a
                         //   coreGap() above it, not on a fixed shelf
   roadCase:   0.0082,
-  pin:        0.0220,
-  leg:        0.0280,   // straight legs: flights, trains, boats
+  pin:        0.0170,
+  leg:        0.0180,   // where a straight leg's two ENDS sit; its apex is
+                        //   the mode's own altBase, which is much higher
   barb:       0.0012    // added on top of whatever the leg sits at
 };
 
@@ -316,6 +325,27 @@ export const regionName = (key) => {
   return f ? f.properties.name : key;
 };
 
+/** The point a given fraction of the way along a [lon,lat] polyline. */
+function pointAlong(pts, frac) {
+  const seg = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = (pts[i][0] - pts[i - 1][0]) * Math.cos(pts[i][1] * D2R);
+    const d = Math.hypot(dx, pts[i][1] - pts[i - 1][1]);
+    seg.push(d); total += d;
+  }
+  let want = total * frac, acc = 0;
+  for (let i = 0; i < seg.length; i++) {
+    if (acc + seg[i] >= want) {
+      const t = seg[i] ? (want - acc) / seg[i] : 0;
+      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t,
+              pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    }
+    acc += seg[i];
+  }
+  return pts[pts.length - 1];
+}
+
 function resize() {
   if (!globe) return;
   globe.width(window.innerWidth).height(window.innerHeight);
@@ -348,9 +378,13 @@ function project(lat, lon, brng, km) {
  * Two short barbs at the destination, forming a V that points the way you
  * travelled. Drawn as ordinary arcs, so there is nothing to animate.
  */
-function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt) {
+function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt, span) {
   const back = bearing(toLat, toLon, fromLat, fromLon);   // points back down the leg
-  const gap = 2 * Math.asin(Math.min(1, Math.sqrt(
+  // `span` is how long the journey is, for sizing. It is normally just the
+  // distance between the two points given, but a road's chevron is drawn
+  // between two points a short way apart on the route, so the caller passes
+  // the length of the whole drive instead.
+  const gap = span || 2 * Math.asin(Math.min(1, Math.sqrt(
     Math.sin((toLat - fromLat) * D2R / 2) ** 2 +
     Math.cos(fromLat * D2R) * Math.cos(toLat * D2R) * Math.sin((toLon - fromLon) * D2R / 2) ** 2))) * EARTH_KM;
   // A barb is a direction marker, not a feature of the journey. The old one
@@ -371,9 +405,10 @@ function arrowBarbs(fromLat, fromLon, toLat, toLon, colour, stroke, alt) {
   const len = Math.min(gap * 0.4, Math.max(thick * 2.8, Math.min(170, gap * 0.045)));
   return [back - 30, back + 30].map(b => {
     const [la, lo] = project(toLat, toLon, b, len);
+    // apex and both ends on the same shelf, so the barb lies flat
     return { startLat: la, startLng: lo, endLat: toLat, endLng: toLon,
-             colors: [colour, colour], alt, stroke: stroke * 0.72,
-             dash: [1, 0], isBarb: true };
+             colors: [colour, colour], alt, alt0: alt, stroke: stroke * 0.72,
+             dash: SOLID, isBarb: true };
   });
 }
 
@@ -513,21 +548,31 @@ export function render({ pulseAt = null } = {}) {
         paths.push({ pts: thinPts(road.pts, min, coreAlt),
                      color: dim ? rgba(m.color, 0.5) : lighten(m.color, 0.3),
                      stroke: coreW, dash: rd, legRef: leg });
-        const tail = road.pts[road.pts.length - 2] || road.pts[0];
-        arcs.push(...arrowBarbs(tail[1], tail[0], leg.to.lat, leg.to.lon, tip, stroke,
-                                coreAlt + LAYER.barb));
+        // A road's chevron goes partway along the drive, not at the end of it.
+        // At the end it lands on the city dot, which is bigger than it is, and
+        // the arrow simply disappears -- and a direction mark along the route
+        // is how a road is signed on a map anyway. Taken over a tenth of the
+        // route so the heading is the road's, not one jittery pair of points,
+        // and drawn in the mode's full colour because the lightened core it
+        // sits on is too close to the barb's usual shade to show up.
+        const a = pointAlong(road.pts, 0.48), c = pointAlong(road.pts, 0.58);
+        arcs.push(...arrowBarbs(a[1], a[0], c[1], c[0],
+                                dim ? rgba(m.color, 0.45) : m.color,
+                                stroke, coreAlt + LAYER.barb, leg.km));
       } else {
         const frac = Math.min(1, leg.km / 20015);        // 1 = halfway round the world
-        const overAlt = baseAlt + LAYER.leg + lift;
+        const endAlt = baseAlt + LAYER.leg + lift;
         arcs.push({
           startLat: leg.from.lat, startLng: leg.from.lon,
           endLat: leg.to.lat, endLng: leg.to.lon,
           colors: [rgba(m.color, dim ? 0.12 : 0.45), tip],
-          alt: Math.max(m.altBase, overAlt) + m.altScale * frac,
+          // the apex must clear the ends, or the arc bows into the globe
+          alt: Math.max(m.altBase, endAlt) + m.altScale * frac,
+          alt0: endAlt,
           stroke, dash, legRef: leg
         });
         arcs.push(...arrowBarbs(leg.from.lat, leg.from.lon, leg.to.lat, leg.to.lon, tip, stroke,
-                                overAlt + LAYER.barb));
+                                endAlt + LAYER.barb));
       }
     });
   });

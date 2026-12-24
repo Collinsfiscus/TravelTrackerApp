@@ -87,9 +87,19 @@ needs. `js/app.js` has a single delegated listener and an `ACTIONS` map from
 name to handler. **Add a new screen by adding a view function and an ACTIONS
 entry — do not attach listeners in view code**, they get wiped on every redraw.
 
-`redrawInPlace()` re-renders the sheet while preserving `scrollTop`. Use it for
-anything that updates in place, like ticking a trail section, or the user is
-thrown back to the top of a long list.
+**The store's change hook redraws in place.** `S.subscribe` runs
+`paint(); redrawInPlace()`, and that is the only place that can hold the scroll
+position: the hook fires *inside* the store call, before the handler that made
+the change gets to run, so a handler doing its own `redrawInPlace()` afterwards
+only ever captures the zero the hook just set. Ticking off the fortieth peak on
+a list used to throw you back to the top for exactly that reason.
+
+So a handler that only changes stored data on the screen you are already on
+does nothing else — no `paint()`, no `show()`. Calling `show()` there re-renders
+from the top and undoes it. `show()` is for moving to a *different* screen,
+where starting at the top is right. Anything that changes what is drawn without
+touching the store (`Routes.clearRoutes()`) has no listener and must call
+`paint()` and `redrawInPlace()` itself.
 
 ## Data model
 
@@ -204,10 +214,23 @@ These cost a lot of debugging. Read before touching `js/globe.js`.
   ground (`ROAD_DASH_KM`) instead — a share would hatch a short leg and stripe
   a long one. The casing takes the core's pattern so every dash keeps its
   outline. Trails and anything else pass no `dash` and stay solid.
+- **`arcAltitude` is the arc's APEX, not a shelf.** Both ends default to the
+  surface, so an arc handed a high altitude leaps up and comes back down —
+  right for a flight, a near-vertical spike on a 70 km arrow barb. `alt0` on
+  the datum feeds `arcStartAltitude` / `arcEndAltitude`: a barb sets it equal
+  to its apex and lies flat, a leg sets it just clear of the raised fill so it
+  does not vanish into the ground at the city it arrives at. The apex must
+  still clear the ends, hence the `Math.max`.
 - **Arrow barbs are sized against the line, not the map.** An arc's stroke is a
   radius in globe units, so it covers `stroke * ARC_KM` of ground; a barb
   shorter than about three of those is a smudge. A leg too short to hold one
   (Kyoto to Osaka) gets no barb at all.
+- **A road's chevron goes partway along the route, not at its end.** At the end
+  it lands under the destination's dot, which is bigger than it is. It is taken
+  over a tenth of the route (`pointAlong`, 0.48 → 0.58) so the heading is the
+  road's rather than one jittery pair of points, sized from `leg.km` passed in
+  as `span`, and drawn in the mode's full colour — the lightened core it sits
+  on is too close to the barb's usual shade to show up.
 - **Paths must sit above the region fill.** Visited regions extrude to
   `regionHeight`; everything in `LAYER` is an offset above that. Change one,
   check the ones above and below it still clear.

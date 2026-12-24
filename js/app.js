@@ -159,7 +159,13 @@ function paint(opts) {
   refreshLegend();
 }
 
-S.subscribe(() => { paint(); redraw(); });
+// A data change redraws the open screen *in place*. Ticking off the fortieth
+// peak on a list, or the fortieth section of Virginia, must not throw you back
+// to the top -- and this is the only place that can hold the position, because
+// the hook runs inside the store call, before the handler that made it gets
+// to do anything. Moving to a different screen goes through show(), which
+// starts at the top as it should.
+S.subscribe(() => { paint(); redrawInPlace(); });
 
 // ------------------------------------------------------------- the actions --
 const ACTIONS = {
@@ -251,13 +257,7 @@ const ACTIONS = {
     show(V.tripDetail, tripId);
   },
 
-  // The store's change hook redraws the sheet from the top, which on a long
-  // itinerary throws you away from the row you just nudged.
-  'move-stop': (b) => {
-    const y = bodyEl ? bodyEl.scrollTop : 0;
-    S.moveStop(b.dataset.id, +b.dataset.dir);
-    if (bodyEl) bodyEl.scrollTop = y;
-  },
+  'move-stop': (b) => S.moveStop(b.dataset.id, +b.dataset.dir),
 
   // ---- costs
   'open-costs': (b) => show(V.costEditor, b.dataset.id),
@@ -305,25 +305,24 @@ const ACTIONS = {
   'open-trail': (b) => show(() => V.trailDetail(b.dataset.slug)),
   'open-peaks': (b) => show(() => V.peaksDetail(b.dataset.slug)),
 
+  // Everything below only changes stored data on the screen you are already
+  // on. The store's change hook repaints the globe and redraws the sheet
+  // where you left it, so none of these calls show() -- that would start the
+  // list at the top again, which is the whole thing we are avoiding.
   'show-trails': () => {
     S.setSetting('trails', true);
     Trails.ensureTrails(() => paint());
     toast('Trails shown on the globe');
-    show(V.trailsHome);
   },
 
-  'toggle-section': (b) => { S.toggleSection(b.dataset.id); paint(); redrawInPlace(); },
-  'toggle-summit':  (b) => { S.toggleSummit(b.dataset.id);  paint(); redrawInPlace(); },
+  'toggle-section': (b) => S.toggleSection(b.dataset.id),
+  'toggle-summit':  (b) => S.toggleSummit(b.dataset.id),
 
-  'bulk-sections': (b) => {
-    S.setSections(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1');
-    paint(); redrawInPlace();
-  },
+  'bulk-sections': (b) =>
+    S.setSections(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1'),
 
-  'bulk-summits': (b) => {
-    S.setSummits(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1');
-    paint(); redrawInPlace();
-  },
+  'bulk-summits': (b) =>
+    S.setSummits(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1'),
 
   'set-toggle': (b) => {
     const key = b.dataset.key;
@@ -331,28 +330,25 @@ const ACTIONS = {
     S.setSetting(key, now);
     if (key === 'roadRoutes') toast(now ? 'Car legs will follow roads' : 'Car legs draw straight');
     if (key === 'trails' && now) Trails.ensureTrails(() => paint());
-    paint();
-    show(V.settingsHome);
   },
 
   'set-units': (b) => {
     S.setSetting('units', b.dataset.v);
     toast(b.dataset.v === 'mi' ? 'Showing miles' : 'Showing kilometres');
-    show(V.settingsHome);
   },
 
   'reset-display': () => {
     S.resetDisplay();
     toast('Globe reset to defaults');
-    paint();
-    show(V.settingsHome);
   },
 
+  // Clearing the route cache is not a change to the store, so nothing is
+  // listening -- this one has to repaint and redraw for itself.
   'clear-routes': () => {
     Routes.clearRoutes();
     toast('Cached routes cleared');
     paint();
-    show(V.settingsHome);
+    redrawInPlace();
   },
 
   'clear-all': async () => {
@@ -452,13 +448,11 @@ function onStopTap(stopId) {
 function onSectionTap(sec) {
   const on = S.toggleSection(sec.id);
   toast(`Mile ${sec.from}\u2013${sec.to} ${on ? 'marked walked' : 'cleared'}`);
-  paint();
 }
 
 function onPeakTap(pk) {
   const on = S.toggleSummit(pk.id);
   toast(`${pk.name} ${on ? 'bagged' : 'cleared'}`);
-  paint();
 }
 
 function onLegTap(leg) {

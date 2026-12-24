@@ -501,21 +501,48 @@ function onRegionTap(props) {
   toast(`${props.name} · ${n} ${n === 1 ? 'city' : 'cities'}`);
 }
 
+// Tapping the globe never changes anything.
+//
+// It used to. A peak or a park dot toggled it done, and a trail section
+// marked those miles walked, which meant brushing the globe while turning it
+// could log somewhere you had never been -- and the globe is the one screen
+// you are always dragging. Worse, the point layer hands peaks and parks over
+// through the same `peakRef`, so a park dot went through toggleSummit and
+// quietly bagged a PEAK with the park's id: a tick on a list the user was not
+// even looking at.
+//
+// So these report and go no further. Ticking something off is deliberate, and
+// it belongs on the list screens, where the thing you are ticking has a name
+// and a checkbox in front of you.
+
 function onStopTap(stopId) {
   const s = state.stops.find(x => x.id === stopId);
   if (!s) return;
+  // the trip, not the stop's edit form: looking is the point here
   setTab('trips');
-  show(V.editStop, stopId);
+  show(V.tripDetail, s.tripId);
 }
 
-function onSectionTap(sec) {
-  const on = S.toggleSection(sec.id);
-  toast(`Mile ${sec.from}\u2013${sec.to} ${on ? 'marked walked' : 'cleared'}`);
+function onSectionTap(sec, trail) {
+  const where = trail ? trail.name.replace(/ Trail$/, '') + ' \u00b7 ' : '';
+  toast(`${where}mile ${sec.from}\u2013${sec.to} \u00b7 ${S.isHiked(sec.id) ? 'walked' : 'not walked'}`);
 }
 
-function onPeakTap(pk) {
-  const on = S.toggleSummit(pk.id);
-  toast(`${pk.name} ${on ? 'bagged' : 'cleared'}`);
+/** Peaks and parks arrive here through the same hook, so the list says which
+ *  it is -- the item cannot, now that a high point carries both a height and
+ *  a state. */
+function onPeakTap(item, list) {
+  const isPark = list && Trails.parkLists().some(l => l.slug === list.slug);
+  if (isPark) {
+    const where = item.state ? ' \u00b7 ' + item.state : '';
+    return toast(`${item.name}${where} \u00b7 ${S.isParkVisited(item.id) ? 'visited' : 'not yet'}`);
+  }
+  const how = item.ft ? ' \u00b7 ' + item.ft.toLocaleString() + ' ft' : '';
+  toast(`${item.name}${how} \u00b7 ${S.isSummited(item.id) ? 'climbed' : 'not yet'}`);
+}
+
+function onWishTap(w) {
+  toast(`${w.name} \u00b7 on your wishlist`);
 }
 
 function onLegTap(leg) {
@@ -551,7 +578,7 @@ function backfillStates() {
     msg.textContent = 'Building the globe…';
     Gl.initGlobe($('#globe'), geojson, {
       onRegion: onRegionTap, onStop: onStopTap, onLeg: onLegTap,
-      onSection: onSectionTap, onPeak: onPeakTap
+      onSection: onSectionTap, onPeak: onPeakTap, onWish: onWishTap
     });
 
     S.load();

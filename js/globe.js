@@ -57,7 +57,8 @@ export function initGlobe(el, geojson, h = {}) {
     .pointsMerge(false)
     .pointsTransitionDuration(300)
     .onPointClick(d => {
-      if (d.peakRef) { if (hooks.onPeak) hooks.onPeak(d.peakRef, d.listRef); }
+      if (d.wishRef) { if (hooks.onWish) hooks.onWish(d.wishRef); }
+      else if (d.peakRef) { if (hooks.onPeak) hooks.onPeak(d.peakRef, d.listRef); }
       else if (hooks.onStop) hooks.onStop(d.stopId);
     })
 

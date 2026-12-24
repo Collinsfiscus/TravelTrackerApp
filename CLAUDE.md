@@ -417,6 +417,25 @@ not worth it. `ensureTrails` shares one promise, so this never doubles the
 layer's own load, and the redraw checks the Dashboard is still on screen
 before replacing it.
 
+## Tapping the globe changes nothing
+
+Every globe hook **reports**; none of them writes. A peak or park dot used to
+toggle it done and a trail section used to mark those miles walked, on the one
+screen you are always dragging — so brushing past something while turning the
+world could log somewhere you had never been. Worse, the point layer hands
+peaks and parks through the same `peakRef`, so a park dot went through
+`toggleSummit` and bagged a *peak* carrying the park's id: a tick on a list
+the user was not even looking at.
+
+`onPeakTap` therefore takes the **list** as well as the item and asks
+`Trails.parkLists()` which kind it is — the item cannot say, now that a high
+point carries both a height and a state.
+
+A city dot opens the **trip**, not the stop's edit form. Looking is the point.
+Ticking things off belongs on the list screens, where what you are ticking has
+a name and a checkbox in front of you. Keep it that way: anything new drawn on
+the globe gets a read-only tap.
+
 ## The backup nag
 
 `localStorage` is the only copy of the user's log. Clearing website data takes

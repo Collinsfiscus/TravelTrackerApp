@@ -78,6 +78,42 @@ Two things in `build_trail.py` are load-bearing and easy to undo by accident:
 elevations rather than using OSM's `ele` tags, which disagree by up to 80 ft and
 round two of the 48 below 4,000. Coordinates still come from OSM.
 
+## National parks
+
+`parks.py` builds the US National Parks list. Two traps, both documented at
+length in its docstring:
+
+- **Filter on `network:wikidata=Q34918903`, not on the name or
+  `protection_title`.** The title alone returns 67 relations: the real parks,
+  plus Saguaro's two districts next to their parent, plus Nez Perce National
+  Historical Park, which is mis-tagged. The network tag gives exactly the 64.
+- **Overpass takes one geometry mode per `out`.** `out tags center bb` silently
+  drops every centre. Ask twice for the same set instead:
+
+```
+rel["boundary"="protected_area"]["protection_title"="National Park"]
+   ["network:wikidata"="Q34918903"]->.parks;
+.parks out tags center;
+.parks out ids bb;
+```
+
+Then query visitor centres inside those bounding boxes. `map_to_area` is no use
+here — it generates no area for most of these relations and found visitor
+centres for 15 parks out of 64. Ask by name rather than by tag: a great many
+are tagged only as a building or an office, but almost all of them are *called*
+"… Visitor Center".
+
+```
+nwr[name~"[Vv]isitor (Cent|cent)(er|re)"](<bbox>);   one clause per park
+parks.py np.json <every overpass json you downloaded>
+```
+
+Relations are merged by id, so it does not matter how the downloads are split.
+Park ids are slugs made from the name (`np-zion`), never positions, for the
+same reason trail sections keep their numbers: progress is stored as these ids.
+`parks.py` reports which parks fell back to the park centre for want of a
+visitor centre, and which got no state.
+
 ## Not included
 
 `build_data.py`, `pack.py`, `build3.py` and `osm/section.py` were earlier

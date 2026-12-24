@@ -57,6 +57,7 @@ export const state = {
   activeTripId: null, // null = show everything
   hiked: [],          // ids of trail sections walked, e.g. 'at-014'
   summits: [],        // ids of peaks bagged, e.g. 'nh48-01'
+  parks: [],          // ids of national parks visited, e.g. 'np-zion'
   settings: freshSettings()
 };
 
@@ -78,7 +79,7 @@ export function save() {
     localStorage.setItem(KEY, JSON.stringify({
       trips: state.trips, stops: state.stops, costs: state.costs,
       activeTripId: state.activeTripId, hiked: state.hiked,
-      summits: state.summits, settings: state.settings
+      summits: state.summits, parks: state.parks, settings: state.settings
     }));
   } catch (e) { console.warn('save failed', e); }
 }
@@ -94,6 +95,7 @@ export function load() {
     state.activeTripId = d.activeTripId ?? null;
     state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
     state.summits = Array.isArray(d.summits) ? d.summits : [];
+    state.parks = Array.isArray(d.parks) ? d.parks : [];
     state.settings = Object.assign(freshSettings(), d.settings || {});
     // Line thickness used to be one number for every mode. Carry that value
     // across as the starting point for all five, so nobody's globe changes
@@ -473,6 +475,7 @@ export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
 
 export const isHiked = (id) => state.hiked.includes(id);
 export const isSummited = (id) => state.summits.includes(id);
+export const isParkVisited = (id) => state.parks.includes(id);
 
 const flip = (list, id) => {
   const i = list.indexOf(id);
@@ -482,6 +485,7 @@ const flip = (list, id) => {
 
 export function toggleSection(id) { const on = flip(state.hiked, id); touch(); return on; }
 export function toggleSummit(id)  { const on = flip(state.summits, id); touch(); return on; }
+export function togglePark(id)    { const on = flip(state.parks, id); touch(); return on; }
 
 /** Mark or clear a whole run of sections at once, e.g. every section in a state. */
 export function setSections(ids, on) {
@@ -495,6 +499,13 @@ export function setSummits(ids, on) {
   const have = new Set(state.summits);
   ids.forEach(id => { if (on) have.add(id); else have.delete(id); });
   state.summits = [...have];
+  touch();
+}
+
+export function setParks(ids, on) {
+  const have = new Set(state.parks);
+  ids.forEach(id => { if (on) have.add(id); else have.delete(id); });
+  state.parks = [...have];
   touch();
 }
 
@@ -527,7 +538,7 @@ export function toCSV() {
       rows.push(CSV_COLS.map(k => esc(x[k])).join(','));
     });
   });
-  // Trail sections and summits hang off no trip, so they go at the end.
+  // Trail sections, summits and parks hang off no trip, so they go at the end.
   state.hiked.forEach(id => {
     const x = blank();
     Object.assign(x, { type: 'section', stop_id: id });
@@ -536,6 +547,11 @@ export function toCSV() {
   state.summits.forEach(id => {
     const x = blank();
     Object.assign(x, { type: 'summit', stop_id: id });
+    rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
+  });
+  state.parks.forEach(id => {
+    const x = blank();
+    Object.assign(x, { type: 'park', stop_id: id });
     rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
   });
   return rows.join('\r\n');
@@ -567,7 +583,7 @@ export function importCSV(text, mode = 'replace') {
   if (!head.includes('type')) throw new Error('Not an Atlas CSV — missing a "type" column.');
   const col = (r, n) => { const i = head.indexOf(n); return i < 0 ? '' : (r[i] ?? '').trim(); };
 
-  const trips = [], stops = [], costs = [], hiked = [], summits = [];
+  const trips = [], stops = [], costs = [], hiked = [], summits = [], parks = [];
   const idMap = new Map();
 
   for (let i = 1; i < rows.length; i++) {
@@ -604,6 +620,8 @@ export function importCSV(text, mode = 'replace') {
       const id = col(r, 'stop_id'); if (id) hiked.push(id);
     } else if (type === 'summit') {
       const id = col(r, 'stop_id'); if (id) summits.push(id);
+    } else if (type === 'park') {
+      const id = col(r, 'stop_id'); if (id) parks.push(id);
     } else if (type === 'cost') {
       const amount = parseFloat(col(r, 'cost_amount'));
       if (!isFinite(amount)) continue;
@@ -622,9 +640,11 @@ export function importCSV(text, mode = 'replace') {
     state.costs.push(...keptCosts);
     state.hiked = [...new Set([...state.hiked, ...hiked])];
     state.summits = [...new Set([...state.summits, ...summits])];
+    state.parks = [...new Set([...state.parks, ...parks])];
   } else {
     state.trips = trips; state.stops = keptStops; state.costs = keptCosts;
     state.hiked = [...new Set(hiked)]; state.summits = [...new Set(summits)];
+    state.parks = [...new Set(parks)];
   }
   state.trips.forEach(t => reseq(t.id));
   if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0]?.id ?? null;

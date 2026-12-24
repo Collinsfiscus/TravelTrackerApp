@@ -71,7 +71,7 @@ tools/                  data build scripts (not served; see tools/README.md)
 data/cities.txt         1.4 MB TSV: name, region, adm1, cc, lat, lon
 data/regions.json       244 countries/territories + 51 US states, simplified
 data/country-names.json ISO code -> display name
-data/trails.json        trail geometry in sections, plus the peak list
+data/trails.json        trail geometry in sections, the peak list, the parks
 assets/world.png        flat base texture
 assets/world-relief.jpg same, hillshade baked in (terrain setting)
 vendor/globe.gl.min.js  three.js globe renderer
@@ -112,6 +112,7 @@ One `state` object in `js/store.js`, persisted to `localStorage['atlas.v1']`:
 - `settings` — see below
 - `hiked` — trail section ids
 - `summits` — peak ids
+- `parks` — national park ids
 
 Derived, never stored: `tripStops()` sorts by date then seq, `tripLegs()` pairs
 consecutive stops, `uniquePlaces()` dedupes by rounded lat/lon so a city visited
@@ -156,8 +157,8 @@ with wholly undated trips at the bottom in creation order.
 ### CSV
 
 One file, 19 columns, `type` in the first column discriminating the row:
-`trip`, `stop`, `cost`, `section`, `summit`. Section and summit rows carry the
-id in the `stop_id` column. This is the canonical export and round-trips the
+`trip`, `stop`, `cost`, `section`, `summit`, `park`. Section, summit and park
+rows carry the id in the `stop_id` column. This is the canonical export and round-trips the
 entire store, including trail progress. Import supports merge and replace.
 
 Keep CSV as one file. The user asked for a single local file they control.
@@ -306,6 +307,21 @@ Progress is stored as section ids, never geometry, so routes can be corrected
 upstream without losing what the user has walked. Section ids are therefore
 stable identifiers: **do not renumber sections** when regenerating a trail, or
 you silently move someone's progress to different stretches of trail.
+
+## Peak lists and park lists
+
+They are the same thing — a named set of places you have or have not been to —
+and they share one screen (`tickDetail`, driven by the `TICK` table in
+`views.js`), one progress function (`Trails.tickProgress`), one row on the
+Trails home and one dot-drawing pass on the globe. Only the words and the
+subtitle differ. **A third kind of list is a row in `TICK` plus an entry in
+`MODE`-style plumbing (store list, toggle, bulk setter, CSV row), not a new
+screen.** Two near-copies of that screen would drift apart within a month.
+
+The national parks are one dot each, at the park's main visitor centre rather
+than its centroid — the middle of Dry Tortugas is open sea, and the middle of
+the Grand Canyon is the bottom of it. `tools/osm/parks.py` picks the dot and
+records which parks had to fall back to the centre.
 
 Caveats already disclosed to the user, no need to re-raise: OSM-derived mileages
 run slightly under the official figures (AT 2,116 mi vs the ATC's 2,197);

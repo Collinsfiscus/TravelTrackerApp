@@ -26,9 +26,16 @@ for i, p in enumerate(sorted(peaks_raw, key=lambda q: -AMC_FT[q['name']]), 1):
     items.append({'id': f'nh48-{i:02d}', 'name': p['name'], 'ft': AMC_FT[p['name']],
                   'lat': p['lat'], 'lon': p['lon']})
 
+# parks.py writes np.json. It is optional: a build without it just leaves the
+# parks list out, and the app hides the section rather than showing an empty one.
+parks = []
+if os.path.exists('np.json'):
+    parks = [json.load(open('np.json', encoding='utf-8'))]
+
 doc = {'trails': trails,
        'peaks': [{'slug': 'nh48', 'name': 'White Mountain 4,000-footers',
-                  'short': 'NH 48', 'color': '#a371f7', 'items': items}]}
+                  'short': 'NH 48', 'color': '#a371f7', 'items': items}],
+       'parks': parks}
 out = 'C:/Users/colli/Desktop/Travel App/data/trails.json'
 json.dump(doc, open(out, 'w', encoding='utf-8'), separators=(',', ':'))
 raw = os.path.getsize(out)
@@ -37,3 +44,5 @@ print(f'trails.json  {raw/1024:.0f} KB raw, {gz/1024:.0f} KB gzipped')
 for t in trails:
     print(f"  {t['name']:26s} {t['total_mi']:7.1f} mi  {len(t['sections']):3d} sections")
 print(f"  {'White Mountain 4,000-footers':26s} {len(items):10d} peaks")
+for pk in parks:
+    print(f"  {pk['name']:26s} {len(pk['items']):10d} parks")

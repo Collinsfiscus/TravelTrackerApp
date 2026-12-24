@@ -631,17 +631,21 @@ const modeBlock = (mode) => `
 /** Trail and peak progress for the dashboard, or nothing if none is logged. */
 function trailBlock() {
   if (!Trails.loaded()) return '';
-  const { trails: ts, peaks: ps } = Trails.allProgress();
-  const live = [...ts.filter(x => x.done), ...ps.filter(x => x.done)];
-  if (!live.length) return '';
-  const rows = ts.filter(x => x.done).map(x => `
+  const { trails: ts, peaks: ps, parks: ks } = Trails.allProgress();
+  // Only lists you have actually started show up, so an untouched one does
+  // not sit at 0% on the dashboard forever.
+  const started = (xs) => xs.filter(x => x.done);
+  if (!started(ts).length && !started(ps).length && !started(ks).length) return '';
+  const tickRow = (x) => `
+    <div class="bar-row"><span>${h(x.list.short || x.list.name)}</span>
+      ${bar(x.pct, x.list.color)}
+      <span class="bar-val">${x.done}/${x.of}</span></div>`;
+  const rows = started(ts).map(x => `
     <div class="bar-row"><span>${h(x.trail.name.replace(/ Trail$/, ''))}</span>
       ${bar(x.pct, x.trail.color)}
       <span class="bar-val">${mi(x.mi)} mi</span></div>`).join('')
-    + ps.filter(x => x.done).map(x => `
-    <div class="bar-row"><span>${h(x.list.short || x.list.name)}</span>
-      ${bar(x.pct, x.list.color)}
-      <span class="bar-val">${x.done}/${x.of}</span></div>`).join('');
+    + started(ps).map(tickRow).join('')
+    + started(ks).map(tickRow).join('');
   return `<div class="sect-label">On foot</div><div class="bars">${rows}</div>`;
 }
 
@@ -769,22 +773,27 @@ export function trailsHome() {
     </button>`;
   }).join('');
 
-  const peaks = Trails.peakLists().map(pl => {
-    const p = Trails.peakProgress(pl);
-    return `<button class="row-card" data-act="open-peaks" data-slug="${pl.slug}">
+  // Peak lists and park lists draw the same row; only the verb changes.
+  const tickRows = (lists, progress, act, verb) => lists.map(pl => {
+    const p = progress(pl);
+    return `<button class="row-card" data-act="${act}" data-slug="${pl.slug}">
       <span class="dot" style="background:${pl.color}"></span>
       <span class="mid"><span class="t">${h(pl.name)}</span>
-        <span class="s">${p.done} of ${p.of} climbed</span>
+        <span class="s">${p.done} of ${p.of} ${verb}</span>
         ${bar(p.pct, pl.color)}</span>
       <span class="pct">${Math.round(p.pct)}%</span>
     </button>`;
   }).join('');
+
+  const peaks = tickRows(Trails.peakLists(), Trails.peakProgress, 'open-peaks', 'climbed');
+  const parks = tickRows(Trails.parkLists(), Trails.parkProgress, 'open-parks', 'visited');
 
   sheet.open('Trails', `
     <div class="sect-label">Long-distance trails</div>
     ${rows}
     <div class="sect-label">Peak lists</div>
     ${peaks}
+    ${parks ? '<div class="sect-label">National parks</div>' + parks : ''}
     ${state.settings.trails ? '' :
       `<div class="hint" style="margin-top:14px">These are hidden on the globe right now.</div>
        <div class="btn-row"><button class="btn sec" data-act="show-trails">Show them on the globe</button></div>`}
@@ -835,35 +844,62 @@ export function trailDetail(slug) {
   `, { back: trailsHome });
 }
 
-export function peaksDetail(slug) {
-  const pl = Trails.peakListBySlug(slug);
-  if (!pl) return trailsHome();
-  const p = Trails.peakProgress(pl);
-  const rows = pl.items.map(pk => {
-    const on = S.isSummited(pk.id);
-    return `<button class="sec-row${on ? ' on' : ''}" data-act="toggle-summit" data-id="${pk.id}">
-      <span class="tick">${on ? '✓' : ''}</span>
-      <span class="mid"><span class="t">${h(pk.name)}</span>
-        <span class="s">${pk.ft.toLocaleString()} ft · ${Math.round(pk.ft * 0.3048).toLocaleString()} m</span></span>
+/*
+ * Peak lists and park lists are the same screen: a named set of places you
+ * either have or have not been to, ticked off one at a time. Only the words
+ * and the subtitle differ, so they share one view rather than two near-copies
+ * that drift apart. A third kind of list is a row in this table.
+ */
+const TICK = {
+  peaks: {
+    bySlug: Trails.peakListBySlug, progress: Trails.peakProgress, done: S.isSummited,
+    act: 'toggle-summit', bulk: 'bulk-summits',
+    stat: 'CLIMBED', markAll: 'Mark all climbed',
+    sub: (x) => `${x.ft.toLocaleString()} ft \u00b7 ${Math.round(x.ft * 0.3048).toLocaleString()} m`,
+    hint: "Elevations are the Four Thousand Footer Committee's published figures; positions come from OpenStreetMap."
+  },
+  parks: {
+    bySlug: Trails.parkListBySlug, progress: Trails.parkProgress, done: S.isParkVisited,
+    act: 'toggle-park', bulk: 'bulk-parks',
+    stat: 'VISITED', markAll: 'Mark all visited',
+    sub: (x) => h(x.state || ''),
+    hint: 'One dot per park, at its main visitor centre. Park list and visitor centres both come from OpenStreetMap.'
+  }
+};
+
+function tickDetail(kind, slug) {
+  const k = TICK[kind];
+  const list = k.bySlug(slug);
+  if (!list) return trailsHome();
+  const p = k.progress(list);
+  const rows = list.items.map(it => {
+    const on = k.done(it.id);
+    return `<button class="sec-row${on ? ' on' : ''}" data-act="${k.act}" data-id="${it.id}">
+      <span class="tick">${on ? '\u2713' : ''}</span>
+      <span class="mid"><span class="t">${h(it.name)}</span>
+        <span class="s">${k.sub(it)}</span></span>
     </button>`;
   }).join('');
-  const ids = pl.items.map(x => x.id);
-  sheet.open(pl.name, `
+  const ids = list.items.map(x => x.id);
+  sheet.open(list.name, `
     <div class="stat-grid">
-      <div class="stat"><div class="n">${p.done}</div><div class="l">CLIMBED</div>
+      <div class="stat"><div class="n">${p.done}</div><div class="l">${k.stat}</div>
         <div class="sub">of ${p.of}</div></div>
       <div class="stat"><div class="n">${Math.round(p.pct)}%</div><div class="l">COMPLETE</div></div>
       <div class="stat"><div class="n">${p.of - p.done}</div><div class="l">TO GO</div></div>
     </div>
-    ${bar(p.pct, pl.color)}
+    ${bar(p.pct, list.color)}
     <div class="btn-row" style="margin-top:12px">
-      <button class="btn sec" data-act="bulk-summits" data-ids="${ids.join(' ')}" data-on="${p.done === p.of ? '0' : '1'}">
-        ${p.done === p.of ? 'Clear all' : 'Mark all climbed'}</button>
+      <button class="btn sec" data-act="${k.bulk}" data-ids="${ids.join(' ')}" data-on="${p.done === p.of ? '0' : '1'}">
+        ${p.done === p.of ? 'Clear all' : k.markAll}</button>
     </div>
-    <div class="hint">Elevations are the Four Thousand Footer Committee's published figures; positions come from OpenStreetMap.</div>
+    <div class="hint">${k.hint}</div>
     ${rows}
   `, { back: trailsHome });
 }
+
+export const peaksDetail = (slug) => tickDetail('peaks', slug);
+export const parksDetail = (slug) => tickDetail('parks', slug);
 
 // =================================================================== data ==
 
@@ -896,7 +932,7 @@ export function importChoice(text) {
   sheet.setPending({ csv: text });
 }
 
-export const views = { settingsHome, trailsHome, trailDetail, peaksDetail, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
+export const views = { settingsHome, trailsHome, trailDetail, peaksDetail, parksDetail, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
 export const setLastMode = (m) => { lastMode = m; localStorage.setItem('atlas.lastMode', m); };
 export const getLastMode = () => lastMode;
 export { money, fmtKm, dist, fmtDate, today };

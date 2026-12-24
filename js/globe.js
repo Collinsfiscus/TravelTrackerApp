@@ -9,7 +9,7 @@
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
 import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
-         isHiked, isSummited, modeWidth, modeDash, modeArrow } from './store.js';
+         isHiked, isSummited, isParkVisited, modeWidth, modeDash, modeArrow } from './store.js';
 import * as Routes from './routes.js';
 import * as Trails from './trails.js';
 
@@ -621,15 +621,18 @@ export function render({ pulseAt = null } = {}) {
         }
       });
     });
-    Trails.peakLists().forEach(pl => {
-      pl.items.forEach(pk => {
-        const done = isSummited(pk.id);
-        pts.push({ lat: pk.lat, lng: pk.lon,
+    // Peaks and parks are both a dot per item, grey until you have been.
+    const tickDots = (lists, isDone) => lists.forEach(pl => {
+      pl.items.forEach(it => {
+        const done = isDone(it.id);
+        pts.push({ lat: it.lat, lng: it.lon,
                    color: done ? lighten(pl.color, 0.25) : rgba(UNDONE, 0.5),
                    alt: baseAlt + LAYER.pin,
-                   radius: (done ? 0.13 : 0.09) * PS, peakRef: pk, listRef: pl });
+                   radius: (done ? 0.13 : 0.09) * PS, peakRef: it, listRef: pl });
       });
     });
+    tickDots(Trails.peakLists(), isSummited);
+    tickDots(Trails.parkLists(), isParkVisited);
   }
 
   globe.labelAltitude(baseAlt + 0.021);

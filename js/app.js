@@ -304,6 +304,7 @@ const ACTIONS = {
   'open-trails': () => show(V.trailsHome),
   'open-trail': (b) => show(() => V.trailDetail(b.dataset.slug)),
   'open-peaks': (b) => show(() => V.peaksDetail(b.dataset.slug)),
+  'open-parks': (b) => show(() => V.parksDetail(b.dataset.slug)),
 
   // Everything below only changes stored data on the screen you are already
   // on. The store's change hook repaints the globe and redraws the sheet
@@ -317,12 +318,15 @@ const ACTIONS = {
 
   'toggle-section': (b) => S.toggleSection(b.dataset.id),
   'toggle-summit':  (b) => S.toggleSummit(b.dataset.id),
+  'toggle-park':    (b) => S.togglePark(b.dataset.id),
 
   'bulk-sections': (b) =>
     S.setSections(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1'),
 
   'bulk-summits': (b) =>
     S.setSummits(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1'),
+  'bulk-parks': (b) =>
+    S.setParks(b.dataset.ids.split(' ').filter(Boolean), b.dataset.on === '1'),
 
   'set-toggle': (b) => {
     const key = b.dataset.key;

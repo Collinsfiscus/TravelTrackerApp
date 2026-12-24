@@ -200,12 +200,18 @@ const roadScale = () => Math.max(0.6, Math.min(9, altBand * 7));
  * Change one of these and check the ones above and below it still clear.
  */
 const LAYER = {
-  trailFaint: 0.0030,   // a trail you have not walked
-  trailCase:  0.0042,   // dark casing under a walked section; core sits a
+  // A city dot is first, and lowest, for a reason. pointAltitude is the dot's
+  // own HEIGHT, not an offset -- globe.gl extrudes the cylinder from the
+  // surface up to it -- so a dot put on a high shelf to win the depth test
+  // becomes a pillar standing clear of the country fill it is supposed to sit
+  // on. It gets just enough to clear the fill and nothing more, and the lines
+  // go above it, which is where they were before any of this.
+  pin:        0.0040,
+  trailFaint: 0.0045,   // a trail you have not walked
+  trailCase:  0.0052,   // dark casing under a walked section; core sits a
                         //   coreGap() above it, not on a fixed shelf
-  roadCase:   0.0082,
-  pin:        0.0170,
-  leg:        0.0180,   // where a straight leg's two ENDS sit; its apex is
+  roadCase:   0.0080,
+  leg:        0.0150,   // where a straight leg's two ENDS sit; its apex is
                         //   the mode's own altBase, which is much higher
   barb:       0.0012    // added on top of whatever the leg sits at
 };
@@ -236,7 +242,11 @@ const casingVisible = () => altBand <= 1.0;
  * the trip you are looking at starts above every trip you are not, so the
  * active line is always the one on top rather than whichever won the toss.
  */
-const SLOTS = 4, SLOT_H = 0.0010;
+// Keep the stagger tight: every slot is headroom the whole ladder has to
+// carry, and the ladder has to stay low enough that a city dot still reads as
+// sitting on the ground. SLOT_H is a little over one coreGap() at close range,
+// which is the least that separates two tubes reliably.
+const SLOTS = 4, SLOT_H = 0.0006;
 const slot = (n, dim) => (dim ? 0 : SLOTS * SLOT_H) + (n % SLOTS) * SLOT_H;
 
 /*
@@ -622,7 +632,7 @@ export function render({ pulseAt = null } = {}) {
     });
   }
 
-  globe.labelAltitude(baseAlt + 0.026);
+  globe.labelAltitude(baseAlt + 0.021);
   globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);
 
   if (state.settings.roadRoutes !== false) Routes.ensureRoutes(allLegs);

@@ -238,6 +238,14 @@ These cost a lot of debugging. Read before touching `js/globe.js`.
 - **Paths must sit above the region fill.** Visited regions extrude to
   `regionHeight`; everything in `LAYER` is an offset above that. Change one,
   check the ones above and below it still clear.
+- **`pointAltitude` is the city dot's own HEIGHT, not an offset.** globe.gl
+  extrudes the cylinder from the surface up to it, so a dot put on a high shelf
+  to win the depth test becomes a pillar standing clear of the country fill it
+  is meant to sit on — which is exactly what happened when `LAYER.pin` went to
+  0.017 to clear the roads. The dot gets the least that clears the fill
+  (0.0040) and is the *lowest* rung; the lines go over it, as they always did.
+  The whole ladder has to stay low for the same reason, so `SLOT_H` is kept to
+  a little over one close-range `coreGap()` rather than anything roomier.
 - **There is no bump map.** Several attempts at runtime relief all produced a
   harsh day/night terminator, because globe.gl re-parents its own lights and the
   fix never held. Terrain is a **baked hillshade** swapped in via

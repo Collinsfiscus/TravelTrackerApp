@@ -646,6 +646,21 @@ export function render({ pulseAt = null } = {}) {
     tickDots(Trails.parkLists(), isParkVisited);
   }
 
+  // Wishlist: somewhere you mean to go, drawn as a faint halo around a pale
+  // core. Colour alone could not carry this -- teal and blue are both trip
+  // colours and the peak and park lists have taken purple and green -- so the
+  // marker is a SHAPE no other dot on the globe has. Pale rather than
+  // coloured, because every colour out here already means "been".
+  //
+  // Outside the trails block on purpose: a wish is not a tick list and should
+  // not disappear with the trails layer.
+  state.wishes.forEach(w => {
+    pts.push({ lat: w.lat, lng: w.lon, color: 'rgba(230,237,243,0.30)',
+               alt: baseAlt + LAYER.pin, radius: 0.34 * PS, wishRef: w });
+    pts.push({ lat: w.lat, lng: w.lon, color: 'rgba(255,255,255,0.95)',
+               alt: baseAlt + LAYER.pin, radius: 0.10 * PS, wishRef: w });
+  });
+
   globe.labelAltitude(baseAlt + 0.021);
   globe.pointsData(pts).arcsData(arcs).labelsData(labels).pathsData(paths);
 

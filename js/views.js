@@ -73,8 +73,30 @@ export function tripPicker() {
       <span class="end">›</span></button>
     ${rows ? '<div class="sect-label">Your trips</div>' + rows : ''}
     ${years ? '<div class="sect-label">By year</div>' + years : ''}
+    ${state.wishes.length ? `<div class="sect-label">Still to go</div>
+      <button class="row-card" data-act="open-wishlist">
+        <span class="lead">\u2606</span>
+        <span class="mid"><span class="t">Wishlist</span>
+          <span class="s">${state.wishes.length} ${state.wishes.length === 1 ? 'place' : 'places'}</span></span>
+        <span class="end">\u203a</span></button>` : ''}
     <div class="btn-row"><button class="btn" data-act="new-trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New trip</button></div>
   `);
+}
+
+export function wishlist() {
+  const rows = state.wishes.map(w => `
+    <div class="row-card">
+      <span class="lead">${G.flag(w.cc)}</span>
+      <span class="mid"><span class="t">${h(w.name)}</span>
+        <span class="s">${h([w.region, G.countryName(w.cc)].filter(Boolean).join(' \u00b7 '))}</span></span>
+      <button class="icon-btn ghost" data-act="drop-wish" data-id="${w.id}" aria-label="Remove ${h(w.name)}">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>`).join('');
+
+  sheet.open('Wishlist', rows ? `
+    <div class="tiny muted" style="margin-bottom:14px">Places you mean to go. They show on the globe as a pale marker, and come off this list by themselves once you log a trip there.</div>
+    ${rows}
+  ` : `<div class="empty"><b>Nothing on the list</b>Search for a city and choose "Want to go" to put it here.</div>`);
 }
 
 // ============================================================== add city ==
@@ -180,6 +202,7 @@ export function confirmCity(city, tripId) {
         <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>Add to ${h(trip.name)}</button>
     </div>
     <div class="btn-row"><button class="btn sec" data-act="save-stop-more">Add &amp; log another city</button></div>
+    <div class="btn-row"><button class="btn sec" data-act="add-wish">${S.isWished(city) ? 'Already on your wishlist' : 'Want to go \u2014 save for later'}</button></div>
   `, { back: () => addCity(tripId) });
 
   // seed the mode too, so what is highlighted is what gets saved
@@ -1008,7 +1031,7 @@ export function importChoice(text) {
   sheet.setPending({ csv: text });
 }
 
-export const views = { settingsHome, trailsHome, trailDetail, peaksDetail, parksDetail, tripPicker, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
+export const views = { settingsHome, trailsHome, trailDetail, peaksDetail, parksDetail, tripPicker, wishlist, addCity, confirmCity, newTrip, tripDetail, editTrip, editStop, tripsList, costsHome, costEditor, stats, dataHome, importChoice };
 export const setLastMode = (m) => { lastMode = m; localStorage.setItem('atlas.lastMode', m); };
 export const getLastMode = () => lastMode;
 export { money, fmtKm, dist, fmtDate, today };

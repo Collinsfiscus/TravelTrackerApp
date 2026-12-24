@@ -5,7 +5,7 @@
 //     So when you push a change to GitHub Pages you get it on the next load
 //     instead of being stuck on a cached copy, but the app still opens offline.
 //   * big static data + vendor -> cache first. These never change.
-const CACHE = 'atlas-v21';
+const CACHE = 'atlas-v22';
 
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest',

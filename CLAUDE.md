@@ -113,6 +113,9 @@ One `state` object in `js/store.js`, persisted to `localStorage['atlas.v1']`:
 - `hiked` — trail section ids
 - `summits` — peak ids
 - `parks` — national park ids
+- `wishes` — places you mean to go: `{id, name, region, adm1, cc, lat, lon}`
+- `lastExport` — `{at, n}`: when the CSV was last written and how much was in
+  it. See the backup nag below.
 
 Derived, never stored: `tripStops()` sorts by date then seq, `tripLegs()` pairs
 consecutive stops, `uniquePlaces()` dedupes by rounded lat/lon so a city visited
@@ -157,8 +160,11 @@ with wholly undated trips at the bottom in creation order.
 ### CSV
 
 One file, 19 columns, `type` in the first column discriminating the row:
-`trip`, `stop`, `cost`, `section`, `summit`, `park`. Section, summit and park
-rows carry the id in the `stop_id` column. This is the canonical export and round-trips the
+`trip`, `stop`, `cost`, `section`, `summit`, `park`, `wish`. Section, summit
+and park rows carry the id in the `stop_id` column; a `wish` borrows the
+stop's place columns and is matched on import by `samePlace`, not by id, so
+importing the same file twice does not give you the same place to visit
+twice. This is the canonical export and round-trips the
 entire store, including trail progress. Import supports merge and replace.
 
 Keep CSV as one file. The user asked for a single local file they control.
@@ -347,6 +353,69 @@ Caveats already disclosed to the user, no need to re-raise: OSM-derived mileages
 run slightly under the official figures (AT 2,116 mi vs the ATC's 2,197);
 section boundaries are ours, not any guidebook's; a trail that weaves over a
 state line gets a group per crossing, which is deliberate.
+
+## The chip, and what is "in view"
+
+The chip holds **one** selection: a trip, a year, or neither. `setView()` is
+the only thing that sets either, so the mutual exclusion lives in one place.
+`visibleTrips()` / `visibleStops()` answer "what is being looked at", and the
+globe and the dashboard both go through them — if one of them reported
+everything while the other showed a year, the filter would look broken.
+
+A year picks the trips that **touched** it and draws them **whole**. A trip
+from 28 December to 4 January belongs to both years and half a trip on the
+globe is a puzzle. Measures of *time* are a different question and do get
+clipped: `nightsByCountry`'s `from`/`to` exist for exactly that, so "nights
+away in 2024" means nights that fell in 2024. Which trips, versus how long.
+
+The Trips tab is deliberately **not** filtered. It is where trips are edited,
+and hiding one because of what the chip says would be a trap.
+
+`visitedCountries/States/Regions` take the stops they should count, defaulting
+to all of them. Anything new on the dashboard must use the filtered `trips` /
+`stops` that `analyse()` builds, not `state.trips` — TRIPS and the spending
+comparison were both read straight off `state` and both reported the wrong
+number the first time the year filter was switched on.
+
+## Nights, and the wishlist
+
+`nightsByCountry` credits the gap between consecutive dated stops to the
+country you were **already** in, so Tokyo → Kyoto → Seoul gives Japan every
+night including the four before the flight out. The last stop of a trip counts
+nothing: there is no following date, and inventing one means guessing when the
+user got home. That is visible rather than hidden — a country you only ever
+ended a trip in shows under "Most explored" and not under "Nights away".
+
+Wishlist places are matched with `samePlace()`, the same test as the VISITED
+tag, and `addStop` clears a matching wish by itself. The toast says so;
+something vanishing unannounced would be worse than not clearing it.
+
+**`addWish` calls `save()`, not `touch()`** — and this is the one place that
+breaks the usual rule. Its only button sits on the confirm-a-city screen next
+to the date box, and `touch()` would re-render that screen from `carried` and
+throw away a date the user had just typed. The handler repaints the globe and
+updates the button itself. `removeWish` *does* call `touch()`, because its
+screen wants the redraw.
+
+On the globe a wish is a **shape**, not a colour: a faint halo around a bright
+pale core. Colour could not carry it — teal and blue are trip colours, and the
+peak and park lists have taken purple and green — and every colour out there
+already means "been". It is drawn outside the trails block, because a wish is
+not a tick list and should not vanish with the trails layer.
+
+## The backup nag
+
+`localStorage` is the only copy of the user's log. Clearing website data takes
+it, and so can iOS reclaiming storage. `exportState()` reports whether a
+backup exists, how old it is, and how much has been logged since; the Data
+screen says it and `refreshNag()` puts a dot on the Data tab, because nobody
+opens the Data screen to find out they should have opened the Data screen. The
+dot rides on `paint()`, so adding a city lights it and exporting clears it.
+
+Stale means the log moved on at all, or 90 days passed with no backup. The
+stored record is a date and an item count, not a checksum — a count is enough
+to notice movement. It stays **out** of the CSV on purpose: a log imported
+onto a new phone has no backup of its own yet and should say so.
 
 ## Service worker
 

@@ -215,6 +215,18 @@ const ACTIONS = {
     else { Gl.flyTo(22, 6, 2.45); closeSheet(); }
   },
   'pick-trip-inline': () => show(V.tripPicker),
+  'open-wishlist': () => show(V.wishlist),
+  'add-wish': (b) => {
+    const city = pending.city;
+    if (!city) return;
+    const w = S.addWish(city);
+    toast(w ? `${city.name} saved for later` : `${city.name} is already on your wishlist`);
+    // addWish does not notify (it would re-render this screen and clear the
+    // date box), so the globe and this button are updated by hand.
+    b.textContent = 'Already on your wishlist';
+    paint();
+  },
+  'drop-wish': (b) => S.removeWish(b.dataset.id),
   'pick-year': (b) => {
     S.setView({ year: b.dataset.year });
     paint();
@@ -413,8 +425,10 @@ function saveStop(another) {
   if (!city) return;
   const mode = pending.mode || V.getLastMode();
   V.setLastMode(mode);
+  // addStop takes it off the wishlist by itself, so ask before, not after
+  const wished = S.isWished(city);
   S.addStop(tripId, city, { mode, date: $('#stop-date')?.value || '' });
-  toast(`${city.name} added`);
+  toast(wished ? `${city.name} added \u2014 off the wishlist` : `${city.name} added`);
   paint({ pulseAt: { lat: city.lat, lon: city.lon } });
   Gl.flyTo(city.lat, city.lon, 1.0);
   if (another) show(V.addCity, tripId);

@@ -59,6 +59,7 @@ export const state = {
   trips: [],          // {id,name,color,currency,notes}
   stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
   costs: [],          // {id,tripId,category,amount}
+  wishes: [],         // places you mean to go: {id,name,region,adm1,cc,lat,lon}
   activeTripId: null, // null = show everything
   // A year to look at instead of a trip. Mutually exclusive with
   // activeTripId: the chip holds one selection, not two.
@@ -91,7 +92,7 @@ export function save() {
     localStorage.setItem(KEY, JSON.stringify({
       trips: state.trips, stops: state.stops, costs: state.costs,
       activeTripId: state.activeTripId, activeYear: state.activeYear, hiked: state.hiked,
-      summits: state.summits, parks: state.parks, settings: state.settings,
+      summits: state.summits, parks: state.parks, wishes: state.wishes, settings: state.settings,
       lastExport: state.lastExport
     }));
   } catch (e) { console.warn('save failed', e); }
@@ -110,6 +111,7 @@ export function load() {
     state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
     state.summits = Array.isArray(d.summits) ? d.summits : [];
     state.parks = Array.isArray(d.parks) ? d.parks : [];
+    state.wishes = Array.isArray(d.wishes) ? d.wishes : [];
     state.lastExport = d.lastExport || null;
     state.settings = Object.assign(freshSettings(), d.settings || {});
     // Line thickness used to be one number for every mode. Carry that value
@@ -301,6 +303,7 @@ export function addStop(tripId, city, { mode = 'plane', date = '', notes = '' } 
     date, mode, notes
   };
   state.stops.push(stop);
+  clearWish(stop);
   touch();
   return stop;
 }
@@ -483,6 +486,44 @@ export function tripDaysWithin(tripId, from, to) {
 /** Trips with at least one date on them. */
 export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
 
+/** Places you mean to go.
+ *
+ *  Matched with samePlace, the same test the VISITED tag uses, so wanting to
+ *  go to Springfield Illinois does not mark the other eleven Springfields.
+ */
+export const isWished = (c) => state.wishes.some(w => samePlace(w, c));
+
+export function addWish(city) {
+  if (isWished(city)) return null;
+  const w = { id: uid('w_'), name: city.name || city.city, region: city.region || '',
+              adm1: city.adm1 || '', cc: city.cc, lat: city.lat, lon: city.lon };
+  state.wishes.push(w);
+  // save() and NOT touch(), deliberately. The only button that calls this
+  // sits on the confirm-a-city screen, next to a date box the user may have
+  // just typed into, and touch() would re-render that screen from `carried`
+  // and throw the date away. The handler repaints the globe itself.
+  save();
+  return w;
+}
+
+export function removeWish(id) {
+  state.wishes = state.wishes.filter(w => w.id !== id);
+  touch();
+}
+
+/** Going somewhere takes it off the list.
+ *
+ *  Called from addStop, so it does not matter which route added the city --
+ *  a wish left sitting under a place you have now been would be a list that
+ *  quietly stops meaning anything. The handler says so with a toast, because
+ *  something vanishing unannounced is worse than not clearing it at all.
+ */
+function clearWish(place) {
+  const hit = state.wishes.find(w => samePlace(w, place));
+  if (hit) state.wishes = state.wishes.filter(w => w !== hit);
+  return hit ? hit.name : null;
+}
+
 export const yearOf = (d) => (d || '').slice(0, 4);
 
 /** Years that have anything in them, newest first, for the chip's picker. */
@@ -655,6 +696,14 @@ export function toCSV() {
     Object.assign(x, { type: 'park', stop_id: id });
     rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
   });
+  // A wish is a place with no trip and no date, so it borrows the stop's
+  // place columns rather than earning any of its own.
+  state.wishes.forEach(w => {
+    const x = blank();
+    Object.assign(x, { type: 'wish', stop_id: w.id, city: w.name, region: w.region,
+      region_code: w.adm1 || '', country_code: w.cc, lat: w.lat, lon: w.lon });
+    rows.push(CSV_COLS.map(c => esc(x[c])).join(','));
+  });
   return rows.join('\r\n');
 }
 
@@ -684,7 +733,7 @@ export function importCSV(text, mode = 'replace') {
   if (!head.includes('type')) throw new Error('Not an Atlas CSV — missing a "type" column.');
   const col = (r, n) => { const i = head.indexOf(n); return i < 0 ? '' : (r[i] ?? '').trim(); };
 
-  const trips = [], stops = [], costs = [], hiked = [], summits = [], parks = [];
+  const trips = [], stops = [], costs = [], hiked = [], summits = [], parks = [], wishes = [];
   const idMap = new Map();
 
   for (let i = 1; i < rows.length; i++) {
@@ -723,6 +772,12 @@ export function importCSV(text, mode = 'replace') {
       const id = col(r, 'stop_id'); if (id) summits.push(id);
     } else if (type === 'park') {
       const id = col(r, 'stop_id'); if (id) parks.push(id);
+    } else if (type === 'wish') {
+      const lat = parseFloat(col(r, 'lat')), lon = parseFloat(col(r, 'lon'));
+      if (!isFinite(lat) || !isFinite(lon)) continue;
+      wishes.push({ id: col(r, 'stop_id') || uid('w_'), name: col(r, 'city') || 'Unknown',
+                    region: col(r, 'region'), adm1: col(r, 'region_code').toUpperCase(),
+                    cc: col(r, 'country_code').toUpperCase(), lat, lon });
     } else if (type === 'cost') {
       const amount = parseFloat(col(r, 'cost_amount'));
       if (!isFinite(amount)) continue;
@@ -742,10 +797,14 @@ export function importCSV(text, mode = 'replace') {
     state.hiked = [...new Set([...state.hiked, ...hiked])];
     state.summits = [...new Set([...state.summits, ...summits])];
     state.parks = [...new Set([...state.parks, ...parks])];
+    // samePlace, not the id, or importing the same file twice gives you the
+    // same place to visit twice over.
+    wishes.forEach(w => { if (!isWished(w)) state.wishes.push(w); });
   } else {
     state.trips = trips; state.stops = keptStops; state.costs = keptCosts;
     state.hiked = [...new Set(hiked)]; state.summits = [...new Set(summits)];
     state.parks = [...new Set(parks)];
+    state.wishes = wishes;
   }
   state.trips.forEach(t => reseq(t.id));
   if (!state.trips.some(t => t.id === state.activeTripId)) state.activeTripId = state.trips[0]?.id ?? null;

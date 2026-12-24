@@ -1,0 +1,241 @@
+# ATLAS
+
+A city-by-city travel log that draws trips on a 3D globe. Static site, no build
+step, hosted on GitHub Pages, used mainly from an iPhone home screen.
+
+- Live: https://collinsfiscus.github.io/TravelTrackerApp/
+- Repo: https://github.com/Collinsfiscus/TravelTrackerApp (public, `main`)
+- Local: `C:\Users\colli\Desktop\Travel App`
+
+## Hard constraints
+
+Do not break these without asking.
+
+- **No build step, no npm, no bundler.** Node is not installed on this machine.
+  Everything is hand-written ES modules loaded straight from `index.html`.
+  Python 3.11 is available and is what the data scripts use.
+- **No framework.** No React, no Vue, no jQuery. The one dependency is
+  `vendor/globe.gl.min.js`, vendored rather than pulled from a CDN so the app
+  works offline.
+- **GitHub Pages serves the repo root.** `.nojekyll` must stay, or Pages hides
+  `data/` and the app breaks with no obvious error.
+- **Keep it quick to log a trip.** This exists because Polarsteps takes too long
+  to enter things. Adding a city should stay two or three taps. Weigh any new
+  feature against that.
+- **Phone first.** Design at 375×812. The sheet, tab bar and safe areas all
+  assume a notched iPhone.
+
+## Pushing
+
+There are no GitHub credentials in this environment and `gh` is not installed,
+so **you cannot push**. Commit, then give the user the command:
+
+```powershell
+git -C "C:\Users\colli\Desktop\Travel App" push -u origin main
+```
+
+Pages redeploys on push; the build takes a minute or two and shows up as the
+`pages-build-deployment` workflow in the repo's Actions tab.
+
+## The user's real data
+
+The user keeps real trips in `localStorage['atlas.v1']` in whichever browser
+they use, **including the dev server tab you are testing in**. They have been
+known to add a trip while work is in progress.
+
+Before any test that writes to storage, back it up and restore it afterwards:
+
+```js
+sessionStorage.setItem('atlas.realData', localStorage.getItem('atlas.v1'));
+// ... test ...
+localStorage.setItem('atlas.v1', sessionStorage.getItem('atlas.realData'));
+```
+
+Verify the restore, then clear the backup key. Clear test check-offs surgically
+rather than resetting the whole store.
+
+## Layout
+
+```
+index.html              shell: top bar, globe canvas, bottom sheet, 6 tabs
+css/app.css             dark theme, safe-area aware
+js/app.js               bootstrap, sheet plumbing, the ACTIONS map, tab router
+js/store.js             data model, localStorage, CSV, distance, dates, settings
+js/geo.js               city search, country names, flags, state lookup, Nominatim
+js/globe.js             everything drawn on the globe
+js/views.js             every screen rendered into the bottom sheet
+js/routes.js            OSRM driving routes + on-device cache
+js/trails.js            lazy trail/peak loader + progress maths
+sw.js                   offline support
+tools/                  data build scripts (not served; see tools/README.md)
+data/cities.txt         1.4 MB TSV: name, region, adm1, cc, lat, lon
+data/regions.json       244 countries/territories + 51 US states, simplified
+data/country-names.json ISO code -> display name
+data/trails.json        trail geometry in sections, plus the peak list
+assets/world.png        flat base texture
+assets/world-relief.jpg same, hillshade baked in (terrain setting)
+vendor/globe.gl.min.js  three.js globe renderer
+```
+
+`js/views.js` is the biggest file (~830 lines) and holds one function per
+screen. Each returns an HTML string; nothing uses a template library.
+
+## How the UI is wired
+
+Every interactive element carries `data-act="name"` plus whatever `data-*` it
+needs. `js/app.js` has a single delegated listener and an `ACTIONS` map from
+name to handler. **Add a new screen by adding a view function and an ACTIONS
+entry — do not attach listeners in view code**, they get wiped on every redraw.
+
+`redrawInPlace()` re-renders the sheet while preserving `scrollTop`. Use it for
+anything that updates in place, like ticking a trail section, or the user is
+thrown back to the top of a long list.
+
+## Data model
+
+One `state` object in `js/store.js`, persisted to `localStorage['atlas.v1']`:
+
+- `trips` — id, name, color, currency, notes
+- `stops` — id, tripId, seq, city, region, regionCode, countryCode, lat, lon,
+  date, mode, notes
+- `costs` — per trip, by category
+- `settings` — see below
+- `hiked` — trail section ids
+- `summits` — peak ids
+
+Derived, never stored: `tripStops()` sorts by date then seq, `tripLegs()` pairs
+consecutive stops, `uniquePlaces()` dedupes by rounded lat/lon so a city visited
+on three trips is one dot, `visitedRegions()` maps stops to region codes.
+
+**Dates drive order.** Adding a stop with an earlier date re-paths the trip
+automatically. Undated stops keep their insertion order and sort last.
+
+### CSV
+
+One file, 19 columns, `type` in the first column discriminating the row:
+`trip`, `stop`, `cost`, `section`, `summit`. Section and summit rows carry the
+id in the `stop_id` column. This is the canonical export and round-trips the
+entire store, including trail progress. Import supports merge and replace.
+
+Keep CSV as one file. The user asked for a single local file they control.
+
+### Settings
+
+`DEFAULTS` in `js/store.js`:
+
+```js
+currency: 'USD', units: 'km', roadRoutes: true,
+lineWidth: 1,        // 0.4 – 2.5, multiplier on leg thickness
+regionHeight: 0.012, // 0 – 0.04, how far visited regions lift off the globe
+pinSize: 1, terrain: false, labels: true, grid: true, trails: false
+```
+
+`toUnits(km)` and `unitLabel()` handle km/mi. **All user-facing distance must
+go through them** — grep for `haversine` before adding a distance display.
+
+Two uses of `haversine` are correct by design and should stay: the pre-save
+estimate in `confirmCity` (the leg does not exist yet) and "furthest two apart"
+on the dashboard (a great-circle measure, not a travelled distance). Everything
+else uses `leg.km`, which is the road distance when routing is on.
+
+## Globe rendering — hard-won lessons
+
+These cost a lot of debugging. Read before touching `js/globe.js`.
+
+- **Path stroke is a width in world units, not pixels.** A line tuned for one
+  state is sub-pixel across a continent and simply vanishes. Both trails and
+  road routes scale their stroke with camera altitude via `trailScale()` /
+  `roadScale()`, quantised into bands by `bandFor()` because changing a stroke
+  rebuilds the tube geometry. Do not replace this with a fixed width.
+- **Opaque meshes draw before transparent ones.** A dark casing drawn under a
+  coloured core will cover it if both are opaque. The casings are fully opaque
+  and `lighten()` defaults to alpha `0.98`, which puts the core reliably on top.
+  Do not "tidy" that 0.98 to 1.
+- **Paths must sit above the region fill.** Visited regions extrude to
+  `regionHeight`; paths go to `regionHeight + 0.007` and arrow barbs a little
+  higher again. Change one, change the others.
+- **There is no bump map.** Several attempts at runtime relief all produced a
+  harsh day/night terminator, because globe.gl re-parents its own lights and the
+  fix never held. Terrain is a **baked hillshade** swapped in via
+  `globeImageUrl`. Do not reintroduce a directional light.
+- **Only visited regions become polygons.** Drawing all 295 was most of a
+  4,769-draw-call frame at 9 fps. With the baked texture and visited-only
+  polygons it runs at 60 fps / ~400 draw calls, and ~620 with trails on.
+- **Arcs use explicit `arcAltitude`, not `arcAltitudeAutoScale`** — auto-scaling
+  sank short legs beneath the region fill.
+- Only walked trail sections get a casing, which halves the tubes on screen.
+
+When changing anything visual, measure. `window.__globe.renderer().info.render`
+gives draw calls and triangles; count frames over ~2.5 s for fps.
+
+## Routing
+
+Car legs follow real roads via the public OSRM demo server, cached on device.
+Falls back to the great-circle line when offline or when OSRM fails, and
+`leg.onRoad` records which happened. The `roadRoutes` setting turns it off.
+
+Online city lookup falls back to Nominatim when a place is not in `cities.txt`.
+
+Both are public demo endpoints with no SLA. Do not move heavy or automated
+traffic onto them.
+
+## Trails
+
+`data/trails.json` is ~340 KB (96 KB gzipped) and is **not** loaded at boot —
+`js/trails.js` fetches it the first time the layer is switched on and shares one
+in-flight promise. Keep it lazy.
+
+Progress is stored as section ids, never geometry, so routes can be corrected
+upstream without losing what the user has walked. Section ids are therefore
+stable identifiers: **do not renumber sections** when regenerating a trail, or
+you silently move someone's progress to different stretches of trail.
+
+Caveats already disclosed to the user, no need to re-raise: OSM-derived mileages
+run slightly under the official figures (AT 2,116 mi vs the ATC's 2,197);
+section boundaries are ours, not any guidebook's; a trail that weaves over a
+state line gets a group per crossing, which is deliberate.
+
+## Service worker
+
+`sw.js`, cache `atlas-v9`. **Network-first for the app shell, cache-first for
+`/data/`, `/vendor/` and `/assets/`.** It was cache-first throughout and served
+stale JS and CSS for an entire debugging session. Bump `CACHE` when shipping
+changes to cached assets.
+
+The in-app browser pane refuses to register service workers on remote origins,
+so offline behaviour can only be verified on localhost or a real phone. Say so
+rather than claiming it works.
+
+## Testing
+
+`.claude/launch.json` (gitignored) runs `python -m http.server 8765`. Use the
+browser pane at 375×812. `read_page` and `get_page_text` are better than
+screenshots for checking text; screenshots are for layout and the globe.
+
+`window.__globe` is exposed for inspection. Importing a module in the console
+(`await import('./js/store.js')`) gives direct access to the store.
+
+A recurring console error reading `app.js:88 addEventListener of null` marked
+"(from an earlier page load)" is stale and harmless.
+
+## Conventions
+
+- British-ish plain prose in UI copy. No exclamation marks, no emoji in the
+  interface beyond country flags.
+- Comments explain *why*, especially where something looks wrong but is
+  deliberate. Several of the lessons above live as comments at their call site.
+- Commit messages: a short subject, then prose explaining the reasoning and any
+  trap a future reader would otherwise fall into.
+- Attribution: `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
+- Git identity here is the user's `users.noreply` address, deliberately, to keep
+  their real email out of a public repo's history. Do not change it.
+
+## Known gaps
+
+- Gibraltar and the Cocos Islands have a city in `cities.txt` but no shape in
+  `regions.json`, so visiting them lights nothing.
+- Crimea is split out as `UA`, which follows the city data but is a political
+  judgement the user did not ask for. Flagged, left as is.
+- NH 4,000-footer elevations come from the AMC's published list as written from
+  knowledge, not a fetched source. Worth verifying if it ever matters.
+- The AT's few miles in West Virginia do not appear as their own state group.

@@ -205,6 +205,65 @@ export const tripIsDated = (tripId) =>
   state.stops.some(s => s.tripId === tripId && s.date);
 
 /** One entry per distinct place on a trip, in order — what the globe pins. */
+/*
+ * Is this the same place as somewhere already logged?
+ *
+ * Name and country are not enough on their own. There are a dozen
+ * Springfields in the US, and tagging every one of them VISITED because you
+ * have been to one is simply wrong.
+ *
+ * Nor is distance enough. Bristol TN and Bristol VA are 0.14 km apart and are
+ * two different cities; so are Texarkana TX and Texarkana AR, at 2.1 km. Any
+ * proximity rule loose enough to be useful merges those. What separates them
+ * is adm1, the state or province.
+ *
+ * But adm1 is not always there: the online lookup only fills it for the US
+ * (see usStateCode in geo.js), while cities.txt carries it for much of the
+ * world. So a place added online in France has no adm1 and the one in the
+ * built-in data does, and comparing them directly would never match.
+ *
+ * Hence both rules. Same name and country, then: if we know the region for
+ * both, it has to agree; if we do not, they have to be close enough on the
+ * ground to be the same place. 25 km is far wider than cities.txt and
+ * Nominatim ever disagree about where a city is, and -- state-line twins
+ * aside, which adm1 has already settled -- far narrower than the gap between
+ * two cities that merely share a name.
+ */
+export const SAME_PLACE_KM = 25;
+
+const placeName = (x) => (x.city ?? x.name ?? '').trim().toLowerCase();
+const placeKey = (x) => placeName(x) + '|' + (x.cc || '');
+
+export function samePlace(a, b) {
+  if (placeKey(a) !== placeKey(b)) return false;
+  if (a.adm1 && b.adm1) return a.adm1 === b.adm1;
+  return haversine(a.lat, a.lon, b.lat, b.lon) <= SAME_PLACE_KM;
+}
+
+/**
+ * Everywhere you have been, for "have I been here?" and for counting places.
+ * Bucketed by name and country first, so the test above runs against a
+ * handful of candidates rather than every stop.
+ */
+export function visitedPlaces(stops = state.stops) {
+  const buckets = new Map();
+  stops.forEach(s => {
+    const k = placeKey(s);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(s);
+  });
+  let count = 0;
+  buckets.forEach(list => {
+    const seen = [];
+    list.forEach(s => { if (!seen.some(r => samePlace(r, s))) seen.push(s); });
+    count += seen.length;
+  });
+  return {
+    size: count,
+    has: (x) => (buckets.get(placeKey(x)) || []).some(s => samePlace(s, x))
+  };
+}
+
 export function uniquePlaces(stops) {
   const seen = new Map();
   stops.forEach(s => {
@@ -320,17 +379,28 @@ export function haversine(la1, lo1, la2, lo2) {
 }
 
 // --------------------------------------------------------- visited info ----
+/*
+ * All three of these used to count cities with `new Set(name)`, which makes
+ * the two Springfields one city. They collect the stops instead and hand them
+ * to visitedPlaces(), so a count of cities means distinct places. Only .size
+ * is ever read off `cities`, which is why swapping the Set out is safe.
+ */
+const placeTally = (m) => {
+  m.forEach(e => { e.cities = visitedPlaces(e.stops); delete e.stops; });
+  return m;
+};
+
 export function visitedCountries() {
-  const m = new Map(); // cc -> {cities:Set, visits:n, trips:Set}
+  const m = new Map(); // cc -> {cities, visits:n, trips:Set}
   state.stops.forEach(s => {
     if (!s.cc) return;
     let e = m.get(s.cc);
-    if (!e) m.set(s.cc, e = { cities: new Set(), visits: 0, trips: new Set() });
-    e.cities.add(s.city);
+    if (!e) m.set(s.cc, e = { stops: [], visits: 0, trips: new Set() });
+    e.stops.push(s);
     e.visits++;
     e.trips.add(s.tripId);
   });
-  return m;
+  return placeTally(m);
 }
 
 /** US states only, keyed by postal code: "TX" -> {cities,visits,trips} */
@@ -339,12 +409,12 @@ export function visitedStates() {
   state.stops.forEach(s => {
     if (s.cc !== 'US' || !s.adm1) return;
     let e = m.get(s.adm1);
-    if (!e) m.set(s.adm1, e = { cities: new Set(), visits: 0, trips: new Set() });
-    e.cities.add(s.city);
+    if (!e) m.set(s.adm1, e = { stops: [], visits: 0, trips: new Set() });
+    e.stops.push(s);
     e.visits++;
     e.trips.add(s.tripId);
   });
-  return m;
+  return placeTally(m);
 }
 
 /**
@@ -357,12 +427,12 @@ export function visitedRegions() {
     if (!s.cc) return;
     const key = s.cc === 'US' && s.adm1 ? 'US-' + s.adm1 : s.cc;
     let e = m.get(key);
-    if (!e) m.set(key, e = { cities: new Set(), visits: 0, trips: new Set() });
-    e.cities.add(s.city);
+    if (!e) m.set(key, e = { stops: [], visits: 0, trips: new Set() });
+    e.stops.push(s);
     e.visits++;
     e.trips.add(s.tripId);
   });
-  return m;
+  return placeTally(m);
 }
 
 // ------------------------------------------------------------- dates ------

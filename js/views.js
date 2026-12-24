@@ -89,11 +89,11 @@ export function addCity(preTripId) {
         'Try fewer letters, or <button data-act="online-search" style="color:var(--accent);font-weight:600">look it up online</button> for smaller places.'}</div>`;
       return;
     }
-    const visited = new Set(state.stops.map(s => s.city + '|' + s.cc));
+    const visited = S.visitedPlaces();
     out.innerHTML = list.map((c, i) => `<button class="res" data-act="choose-city" data-i="${i}">
         <span class="flag">${G.flag(c.cc)}</span>
         <span class="mid"><span class="t">${h(c.name)}</span><span class="s">${h([c.region, G.countryName(c.cc)].filter(Boolean).join(', '))}</span></span>
-        ${visited.has(c.name + '|' + c.cc) ? '<span class="visited">VISITED</span>' : ''}
+        ${visited.has(c) ? '<span class="visited">VISITED</span>' : ''}
       </button>`).join('') + (online ? '' :
       `<div class="tiny muted" style="text-align:center;padding:12px 0 2px">Not here? <button data-act="online-search" style="color:var(--accent);font-weight:600">Search online</button></div>`);
     sheet.setChoices(list, trip.id);
@@ -407,7 +407,7 @@ function analyse() {
   const stops = state.stops;
   const countries = S.visitedCountries();
   const states = S.visitedStates();
-  const cities = new Set(stops.map(s => s.city + '|' + s.cc));
+  const cities = S.visitedPlaces(stops);   // two Springfields are two cities
   const legs = state.trips.flatMap(t => S.tripLegs(t.id));
   const totalKm = legs.reduce((a, l) => a + l.km, 0);
 

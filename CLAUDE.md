@@ -117,6 +117,22 @@ Derived, never stored: `tripStops()` sorts by date then seq, `tripLegs()` pairs
 consecutive stops, `uniquePlaces()` dedupes by rounded lat/lon so a city visited
 on three trips is one dot, `visitedRegions()` maps stops to region codes.
 
+**"Same place" is `samePlace()`, never a name.** Name and country alone make
+the dozen US Springfields one city — which lit the VISITED tag on all of them
+once you had been to one, and undercounted cities on the dashboard. Distance
+alone is no better: Bristol TN and Bristol VA are **0.14 km** apart and are two
+different cities, as are Texarkana TX and TX's neighbour at 2.1 km. So the test
+is name + country, then `adm1` if both sides have it, else within
+`SAME_PLACE_KM` (25 km). Both halves are needed, because the online lookup
+fills `adm1` for the US only, so a place added through Nominatim anywhere else
+has none and has to fall back to position — and the two sources never disagree
+about a city's coordinates by anything close to 25 km.
+
+`visitedPlaces(stops)` wraps it up: `.has(city)` for the tag, `.size` for a
+count of distinct places. `visitedCountries/States/Regions` each hand it their
+own stops, so `.cities.size` means places, not names. Only `.size` is ever read
+off `cities`, which is why it is no longer a Set.
+
 **Dates drive order.** Adding a stop with an earlier date re-paths the trip
 automatically. Undated stops keep their insertion order and sort last.
 

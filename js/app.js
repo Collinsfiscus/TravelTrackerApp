@@ -146,7 +146,8 @@ $('#btn-focus').addEventListener('click', () => {
 // ------------------------------------------------------------ chip + paint --
 function refreshChip() {
   const t = S.activeTrip();
-  $('#trip-chip-name').textContent = t ? t.name : 'All trips';
+  const y = state.activeYear;
+  $('#trip-chip-name').textContent = t ? t.name : (y || 'All trips');
   $('#trip-chip-dot').style.background = t ? t.color : 'var(--accent)';
   $('#trip-chip-dot').style.boxShadow = `0 0 0 3px ${(t ? t.color : '#4fd1c5')}2e`;
   $('#fab-label').textContent = t ? 'Add city' : 'Add trip';
@@ -207,13 +208,20 @@ S.subscribe(() => { paint(); redrawInPlace(); });
 const ACTIONS = {
   // ---- trips
   'pick-trip': (b) => {
-    state.activeTripId = b.dataset.id || null;
-    S.save(); paint();
+    S.setView({ tripId: b.dataset.id });     // also clears any year
+    paint();
     const t = S.activeTrip();
     if (t) { const st = S.tripStops(t.id); if (st.length) Gl.fitTo(st); show(V.tripDetail, t.id); }
     else { Gl.flyTo(22, 6, 2.45); closeSheet(); }
   },
   'pick-trip-inline': () => show(V.tripPicker),
+  'pick-year': (b) => {
+    S.setView({ year: b.dataset.year });
+    paint();
+    const st = S.visibleStops();
+    if (st.length) Gl.fitTo(st); else Gl.flyTo(22, 6, 2.45);
+    closeSheet();
+  },
   'new-trip': () => show(V.newTrip),
   'open-trip': (b) => show(V.tripDetail, b.dataset.id),
   'edit-trip': (b) => show(V.editTrip, b.dataset.id),

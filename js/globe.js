@@ -9,6 +9,7 @@
 // dozen meshes instead of a couple of thousand.
 // ---------------------------------------------------------------------------
 import { state, MODES, tripStops, tripLegs, visitedRegions, activeTrip, uniquePlaces,
+         visibleTrips, visibleStops,
          isHiked, isSummited, isParkVisited, modeWidth, modeDash, modeArrow } from './store.js';
 import * as Routes from './routes.js';
 import * as Trails from './trails.js';
@@ -453,11 +454,15 @@ export function render({ pulseAt = null } = {}) {
   const TW = typeof st.trailWidth === 'number' ? st.trailWidth : 1;
   const baseAlt = regionH();
   const act = activeTrip();
-  const visited = visitedRegions();      // key -> {cities:Set, trips:Set}
+  // A year filter narrows what the globe is about, so the regions it fills in
+  // narrow with it -- otherwise 2024 would light up every country ever
+  // visited and the filter would look broken.
+  const shown = visibleTrips();
+  const visited = visitedRegions(visibleStops());   // key -> {cities:Set, trips:Set}
 
   // which colour does each visited region get?
   const colourOf = new Map();
-  state.trips.forEach(t => {
+  shown.forEach(t => {
     tripStops(t.id).forEach(s => {
       const key = s.cc === 'US' && s.adm1 ? 'US-' + s.adm1 : s.cc;
       if (!key) return;
@@ -492,7 +497,7 @@ export function render({ pulseAt = null } = {}) {
 
   // --- pins, legs, labels ------------------------------------------------
   const arcs = [], labels = [], paths = [];
-  const trips = act ? [act] : state.trips;
+  const trips = shown;
 
   // One dot per place, not one per visit: a city you passed through twice, or
   // that appears on two trips, is still one spot on the globe.

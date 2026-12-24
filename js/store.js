@@ -60,6 +60,9 @@ export const state = {
   stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
   costs: [],          // {id,tripId,category,amount}
   activeTripId: null, // null = show everything
+  // A year to look at instead of a trip. Mutually exclusive with
+  // activeTripId: the chip holds one selection, not two.
+  activeYear: null,   // '2024', or null for no year filter
   // When the store was last written out as CSV, and how much was in it then.
   // This is the only copy of the user's log that leaves the device, and
   // nothing reminds them to make one -- see exportState().
@@ -87,7 +90,7 @@ export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify({
       trips: state.trips, stops: state.stops, costs: state.costs,
-      activeTripId: state.activeTripId, hiked: state.hiked,
+      activeTripId: state.activeTripId, activeYear: state.activeYear, hiked: state.hiked,
       summits: state.summits, parks: state.parks, settings: state.settings,
       lastExport: state.lastExport
     }));
@@ -103,6 +106,7 @@ export function load() {
     state.stops = d.stops || [];
     state.costs = d.costs || [];
     state.activeTripId = d.activeTripId ?? null;
+    state.activeYear = d.activeYear ?? null;
     state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
     state.summits = Array.isArray(d.summits) ? d.summits : [];
     state.parks = Array.isArray(d.parks) ? d.parks : [];
@@ -403,9 +407,9 @@ const placeTally = (m) => {
   return m;
 };
 
-export function visitedCountries() {
+export function visitedCountries(stops = state.stops) {
   const m = new Map(); // cc -> {cities, visits:n, trips:Set}
-  state.stops.forEach(s => {
+  stops.forEach(s => {
     if (!s.cc) return;
     let e = m.get(s.cc);
     if (!e) m.set(s.cc, e = { stops: [], visits: 0, trips: new Set() });
@@ -417,9 +421,9 @@ export function visitedCountries() {
 }
 
 /** US states only, keyed by postal code: "TX" -> {cities,visits,trips} */
-export function visitedStates() {
+export function visitedStates(stops = state.stops) {
   const m = new Map();
-  state.stops.forEach(s => {
+  stops.forEach(s => {
     if (s.cc !== 'US' || !s.adm1) return;
     let e = m.get(s.adm1);
     if (!e) m.set(s.adm1, e = { stops: [], visits: 0, trips: new Set() });
@@ -434,9 +438,9 @@ export function visitedStates() {
  * What the globe fills in: countries, except the US which is filled state by
  * state. Keys are "FR" or "US-TX".
  */
-export function visitedRegions() {
+export function visitedRegions(stops = state.stops) {
   const m = new Map();
-  state.stops.forEach(s => {
+  stops.forEach(s => {
     if (!s.cc) return;
     const key = s.cc === 'US' && s.adm1 ? 'US-' + s.adm1 : s.cc;
     let e = m.get(key);
@@ -479,6 +483,62 @@ export function tripDaysWithin(tripId, from, to) {
 /** Trips with at least one date on them. */
 export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
 
+export const yearOf = (d) => (d || '').slice(0, 4);
+
+/** Years that have anything in them, newest first, for the chip's picker. */
+export function tripYears() {
+  const m = new Map();
+  state.stops.forEach(s => {
+    const y = yearOf(s.date);
+    if (!y) return;
+    let e = m.get(y);
+    if (!e) m.set(y, e = { year: y, trips: new Set(), stops: 0 });
+    e.trips.add(s.tripId);
+    e.stops++;
+  });
+  return [...m.values()].sort((a, b) => (a.year < b.year ? 1 : -1));
+}
+
+/** Trips that touched a year -- whole, not clipped.
+ *
+ *  A trip from 28 December to 4 January belongs to both years and you want to
+ *  see all of it in either, because it is one trip and half a trip on the
+ *  globe is a puzzle. Measures of TIME are a different question and do get
+ *  clipped: "nights away in 2024" should mean nights that fell in 2024, which
+ *  is what nightsByCountry's from/to are for. Which trips, versus how long --
+ *  the two want different answers and each gets the right one.
+ */
+export function tripsInYear(year) {
+  const ids = new Set(state.stops.filter(s => yearOf(s.date) === year).map(s => s.tripId));
+  return state.trips.filter(t => ids.has(t.id));
+}
+
+/** The one place that answers "what is being looked at". A trip beats a year
+ *  because picking a trip clears the year, and vice versa -- the chip holds
+ *  one selection. */
+export function visibleTrips() {
+  const act = activeTrip();
+  if (act) return [act];
+  if (state.activeYear) return tripsInYear(state.activeYear);
+  return state.trips;
+}
+
+export function visibleStops() {
+  if (!state.activeTripId && !state.activeYear) return state.stops;
+  const ids = new Set(visibleTrips().map(t => t.id));
+  return state.stops.filter(s => ids.has(s.tripId));
+}
+
+/** The year's bounds, for the things that clip. */
+export const yearRange = (y) => (y ? { from: y + '-01-01', to: y + '-12-31' } : {});
+
+/** Picking either one clears the other. */
+export function setView({ tripId = null, year = null }) {
+  state.activeTripId = tripId || null;
+  state.activeYear = tripId ? null : (year || null);
+  save();
+}
+
 /** Nights spent in each country, keyed by country code.
  *
  *  A stop records where you arrived, not how long you stayed, so the stay is
@@ -493,11 +553,11 @@ export const datedTrips = () => state.trips.filter(t => tripSpan(t.id));
  *  from/to clip each gap rather than dropping it, so a trip running across New
  *  Year is split between the two years instead of landing wholly in one.
  */
-export function nightsByCountry({ from = '', to = '' } = {}) {
+export function nightsByCountry({ from = '', to = '', trips = null } = {}) {
   const lo = from ? asDate(from).getTime() : -Infinity;
   const hi = to ? asDate(to).getTime() : Infinity;
   const out = new Map();
-  state.trips.forEach(t => {
+  (trips || state.trips).forEach(t => {
     const dated = tripStops(t.id).filter(s => s.date);
     for (let i = 0; i < dated.length - 1; i++) {
       const a = Math.max(asDate(dated[i].date).getTime(), lo);

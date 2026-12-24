@@ -54,12 +54,25 @@ export function tripPicker() {
       <span class="end">›</span></button>`;
   }).join('');
 
+  // A year is a selection like a trip is, so it lives in the same list. It
+  // picks the trips that touched the year and draws them whole -- see
+  // tripsInYear for why half a trip is not wanted here.
+  const years = S.tripYears().map(y => {
+    const n = y.trips.size;
+    return `<button class="row-card ${state.activeYear === y.year ? 'active' : ''}" data-act="pick-year" data-year="${y.year}">
+      <span class="lead">${y.year.slice(2)}</span>
+      <span class="mid"><span class="t">${y.year}</span>
+        <span class="s">${n} ${n === 1 ? 'trip' : 'trips'} · ${y.stops} ${y.stops === 1 ? 'city' : 'cities'}</span></span>
+      <span class="end">›</span></button>`;
+  }).join('');
+
   sheet.open('Trips', `
-    <button class="row-card ${state.activeTripId === null ? 'active' : ''}" data-act="pick-trip" data-id="">
+    <button class="row-card ${state.activeTripId === null && !state.activeYear ? 'active' : ''}" data-act="pick-trip" data-id="">
       <span class="lead">🌍</span>
       <span class="mid"><span class="t">All trips</span><span class="s">Everything on one globe</span></span>
       <span class="end">›</span></button>
     ${rows ? '<div class="sect-label">Your trips</div>' + rows : ''}
+    ${years ? '<div class="sect-label">By year</div>' + years : ''}
     <div class="btn-row"><button class="btn" data-act="new-trip"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New trip</button></div>
   `);
 }
@@ -410,8 +423,8 @@ const MOON_KM = 384400, EQUATOR_KM = 40075, NY_LA_KM = 3940;
  *  the short version is the gap between consecutive dated stops, so the day
  *  you fly home is not a night away.
  */
-function nightsBlock(range) {
-  const nights = S.nightsByCountry(range || {});
+function nightsBlock(opts) {
+  const nights = S.nightsByCountry(opts || {});
   if (!nights.size) return '';
   const names = G.allCountryNames();
   const rows = [...nights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
@@ -431,11 +444,14 @@ function nightsBlock(range) {
 }
 
 function analyse() {
-  const stops = state.stops;
-  const countries = S.visitedCountries();
-  const states = S.visitedStates();
+  // Whatever the chip is on. With a year selected the dashboard has to narrow
+  // with the globe, or the two disagree about what you are looking at.
+  const trips = S.visibleTrips();
+  const stops = S.visibleStops();
+  const countries = S.visitedCountries(stops);
+  const states = S.visitedStates(stops);
   const cities = S.visitedPlaces(stops);   // two Springfields are two cities
-  const legs = state.trips.flatMap(t => S.tripLegs(t.id));
+  const legs = trips.flatMap(t => S.tripLegs(t.id));
   const totalKm = legs.reduce((a, l) => a + l.km, 0);
 
   const byMode = {};
@@ -446,12 +462,12 @@ function analyse() {
   const today = new Date();
   const todayISO = S.isoDay(today);
   const yearAgoISO = S.isoDay(new Date(today.getTime() - 364 * 86400000));
-  const dated = S.datedTrips();
+  const dated = trips.filter(t => S.tripSpan(t.id));   // of the trips in view
   const totalDays = dated.reduce((a, t) => a + S.tripDays(t.id), 0);
   const daysPastYear = dated.reduce((a, t) => a + S.tripDaysWithin(t.id, yearAgoISO, todayISO), 0);
   const tripsPastYear = dated.filter(t => S.tripDaysWithin(t.id, yearAgoISO, todayISO) > 0).length;
   const longest = dated.map(t => ({ t, d: S.tripDays(t.id) })).sort((a, b) => b.d - a.d)[0] || null;
-  const undated = state.trips.length - dated.length;
+  const undated = trips.length - dated.length;
 
   // --- records ---
   const longestLeg = legs.slice().sort((a, b) => b.km - a.km)[0] || null;
@@ -477,8 +493,8 @@ function analyse() {
   const favMode = MODE_KEYS.filter(m => byMode[m].n)
     .sort((a, b) => byMode[b].n - byMode[a].n)[0] || null;
 
-  const grand = state.trips.reduce((a, t) => a + S.tripTotal(t.id), 0);
-  const costedDays = state.trips
+  const grand = trips.reduce((a, t) => a + S.tripTotal(t.id), 0);
+  const costedDays = trips
     .filter(t => S.tripTotal(t.id) > 0 && S.tripSpan(t.id))
     .reduce((a, t) => a + S.tripDays(t.id), 0);
 
@@ -488,10 +504,11 @@ function analyse() {
 }
 
 export function stats() {
-  if (!state.stops.length) {
+  if (!S.visibleStops().length) {
     return sheet.open('Dashboard', `<div class="empty"><b>Nothing to measure yet</b>Log a few cities and this fills in.</div>`);
   }
   const a = analyse();
+  const trips = S.visibleTrips();          // same set analyse() measured
   const names = G.allCountryNames();
   const allStates = Globe.usStates();
   const maxMode = Math.max(1, ...MODE_KEYS.map(m => a.byMode[m].km));
@@ -500,7 +517,7 @@ export function stats() {
     .sort((x, y) => y[1].cities.size - x[1].cities.size).slice(0, 8);
   const maxC = Math.max(1, ...topCountries.map(c => c[1].cities.size));
 
-  const costed = state.trips.filter(t => S.tripTotal(t.id) > 0);
+  const costed = trips.filter(t => S.tripTotal(t.id) > 0);
   const maxTrip = Math.max(1, ...costed.map(t => S.tripTotal(t.id)));
 
   const pctWorld = a.countries.size / Math.max(1, Object.keys(names).length) * 100;
@@ -516,14 +533,16 @@ export function stats() {
       <div class="stat"><div class="n">${a.states.size}</div><div class="l">US STATES</div>
         <div class="sub">${pctStates.toFixed(0)}% of all 51</div></div>
       <div class="stat"><div class="n">${a.cities.size}</div><div class="l">CITIES</div></div>
-      <div class="stat"><div class="n">${state.trips.length}</div><div class="l">TRIPS</div></div>
+      <div class="stat"><div class="n">${trips.length}</div><div class="l">TRIPS</div></div>
     </div>
 
     <div class="sect-label">Time on the road</div>
     <div class="stat-grid">
+      ${state.activeYear ? '' : `
       <div class="stat"><div class="n">${a.daysPastYear}</div><div class="l">DAYS, PAST 12 MONTHS</div>
-        <div class="sub">${a.tripsPastYear} ${a.tripsPastYear === 1 ? 'trip' : 'trips'}</div></div>
-      <div class="stat"><div class="n">${a.totalDays}</div><div class="l">DAYS, ALL TIME</div>
+        <div class="sub">${a.tripsPastYear} ${a.tripsPastYear === 1 ? 'trip' : 'trips'}</div></div>`}
+      <div class="stat"><div class="n">${a.totalDays}</div>
+        <div class="l">${state.activeYear ? `DAYS IN ${state.activeYear}` : 'DAYS, ALL TIME'}</div>
         ${a.totalDays ? `<div class="sub">${(a.totalDays / 365 * 100).toFixed(1)}% of a year</div>` : ''}</div>
     </div>
     ${a.longest ? `<div class="note">Longest trip: <b style="color:${a.longest.t.color}">${h(a.longest.t.name)}</b>, ${a.longest.d} days.</div>` : ''}
@@ -560,7 +579,7 @@ export function stats() {
         </div>`).join('')}
     </div>
 
-    ${nightsBlock()}
+    ${nightsBlock({ ...S.yearRange(state.activeYear), trips })}
 
     <div class="sect-label">Records</div>
     <div class="records">

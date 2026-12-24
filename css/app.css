@@ -48,6 +48,13 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,va
 .icon-btn.ghost{background:none;border:0;backdrop-filter:none}
 /* display:grid above wins over the hidden attribute on its own */
 .icon-btn[hidden]{display:none}
+/* the backup warning on the Data screen, and the dot that carries it to the
+   tab bar so it is seen without opening Data */
+.warn-line{font-size:12.5px;line-height:1.45;color:#e3b341;background:rgba(227,179,65,.09);
+  border:1px solid rgba(227,179,65,.22);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+.tab{position:relative}
+.tab .nag{position:absolute;top:6px;right:calc(50% - 16px);width:7px;height:7px;border-radius:50%;
+  background:#e3b341;box-shadow:0 0 0 2px var(--bg)}
 
 /* ---------- fab ---------- */
 #fab{position:fixed;z-index:25;right:14px;bottom:calc(var(--tabh) + var(--safe-b) + 16px);

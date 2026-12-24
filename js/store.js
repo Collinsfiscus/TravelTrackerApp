@@ -60,6 +60,10 @@ export const state = {
   stops: [],          // {id,tripId,seq,city,region,adm1,cc,lat,lon,date,mode,notes}
   costs: [],          // {id,tripId,category,amount}
   activeTripId: null, // null = show everything
+  // When the store was last written out as CSV, and how much was in it then.
+  // This is the only copy of the user's log that leaves the device, and
+  // nothing reminds them to make one -- see exportState().
+  lastExport: null,   // { at: ISO date, n: item count at the time }
   hiked: [],          // ids of trail sections walked, e.g. 'at-014'
   summits: [],        // ids of peaks bagged, e.g. 'nh48-01'
   parks: [],          // ids of national parks visited, e.g. 'np-zion'
@@ -84,7 +88,8 @@ export function save() {
     localStorage.setItem(KEY, JSON.stringify({
       trips: state.trips, stops: state.stops, costs: state.costs,
       activeTripId: state.activeTripId, hiked: state.hiked,
-      summits: state.summits, parks: state.parks, settings: state.settings
+      summits: state.summits, parks: state.parks, settings: state.settings,
+      lastExport: state.lastExport
     }));
   } catch (e) { console.warn('save failed', e); }
 }
@@ -101,6 +106,7 @@ export function load() {
     state.hiked = Array.isArray(d.hiked) ? d.hiked : [];
     state.summits = Array.isArray(d.summits) ? d.summits : [];
     state.parks = Array.isArray(d.parks) ? d.parks : [];
+    state.lastExport = d.lastExport || null;
     state.settings = Object.assign(freshSettings(), d.settings || {});
     // Line thickness used to be one number for every mode. Carry that value
     // across as the starting point for all five, so nobody's globe changes
@@ -658,6 +664,39 @@ export function importCSV(text, mode = 'replace') {
 }
 
 /** Change one display setting and persist it. */
+/** Everything that would be lost, counted. Not a checksum -- a count is
+ *  enough to notice that the log has moved on since the last backup, which
+ *  is the only question being asked, and it costs nothing to compute on
+ *  every render of the Data screen. */
+const itemCount = () =>
+  state.trips.length + state.stops.length + state.costs.length +
+  state.hiked.length + state.summits.length + state.parks.length;
+
+export function markExported() {
+  state.lastExport = { at: isoDay(new Date()), n: itemCount() };   // local day, as everywhere else
+  touch();                                   // touch() is save() + notify
+}
+
+/** How the backup stands: never made, out of date, or current.
+ *
+ *  localStorage is the only copy. Clearing website data takes the lot, and so
+ *  can iOS when it reclaims storage, so a log kept for years can go without
+ *  warning and without anything having gone wrong. The CSV export is the
+ *  whole mitigation and it is entirely manual, which is the gap this fills.
+ */
+export function exportState() {
+  const n = itemCount();
+  if (!n) return { empty: true, stale: false };
+  const le = state.lastExport;
+  if (!le) return { never: true, stale: true, n };
+  const days = Math.max(0, Math.round(
+    (Date.parse(isoDay(new Date())) - Date.parse(le.at)) / 86400000));
+  const changed = n - le.n;
+  // Out of date if the log has moved on at all, or if a season has passed
+  // without a backup even though nothing changed.
+  return { at: le.at, days, changed, n, stale: changed !== 0 || days >= 90 };
+}
+
 export function setSetting(key, value) {
   state.settings[key] = value;
   touch();

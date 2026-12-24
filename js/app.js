@@ -166,10 +166,33 @@ function refreshLegend() {
     `<div class="row"><i style="background:${S.MODES[m].color}"></i>${S.MODES[m].label}</div>`).join('');
 }
 
+/** A dot on the Data tab when the backup is behind.
+ *
+ *  The Data screen says it properly, but nobody opens Data to find out they
+ *  should have opened Data. This is the part that actually reaches you. It
+ *  rides on paint(), so adding a city lights it and exporting clears it. */
+function refreshNag() {
+  const tab = $('#tabbar .tab[data-view="data"]');
+  if (!tab) return;
+  const stale = S.exportState().stale;
+  const dot = tab.querySelector('.nag');
+  if (stale && !dot) {
+    const el = document.createElement('span');
+    el.className = 'nag';
+    el.setAttribute('aria-hidden', 'true');
+    tab.appendChild(el);
+    tab.title = 'Backup is out of date';
+  } else if (!stale && dot) {
+    dot.remove();
+    tab.removeAttribute('title');
+  }
+}
+
 function paint(opts) {
   Gl.render(opts);
   refreshChip();
   refreshLegend();
+  refreshNag();
 }
 
 // A data change redraws the open screen *in place*. Ticking off the fortieth
@@ -295,6 +318,7 @@ const ACTIONS = {
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    S.markExported();          // stops the Data tab nagging until this moves on
     toast('Exported ' + name);
   },
 

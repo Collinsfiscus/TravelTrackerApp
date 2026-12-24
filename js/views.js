@@ -908,12 +908,36 @@ export const parksDetail = (slug) => tickDetail('parks', slug);
 // =================================================================== data ==
 
 
+/** The state of the backup, said plainly.
+ *
+ *  This device is the only place the log exists, so "never exported" is a
+ *  real warning and not a tidiness note. It says what changed rather than
+ *  just nagging, because "4 cities since your last export" tells you how
+ *  much you would actually lose.
+ */
+function backupLine() {
+  const e = S.exportState();
+  if (e.empty) return '';
+  if (e.never) {
+    return `<div class="warn-line">No backup yet — this phone holds the only copy.</div>`;
+  }
+  const when = e.days === 0 ? 'today'
+             : e.days === 1 ? 'yesterday'
+             : `${e.days} days ago`;
+  if (!e.stale) return `<div class="tiny muted">Last exported ${when}. Up to date.</div>`;
+  const what = e.changed > 0 ? `${e.changed} new ${e.changed === 1 ? 'entry' : 'entries'} since`
+             : e.changed < 0 ? `${-e.changed} fewer since`
+             : 'nothing new since';
+  return `<div class="warn-line">Last exported ${when} — ${what}.</div>`;
+}
+
 export function dataHome() {
   const bytes = new Blob([S.toCSV()]).size;
   sheet.open('Data', `
     <div class="tiny muted" style="margin-bottom:14px">Everything lives on this device. Export a CSV to back it up or move it to another phone — the same file imports straight back.</div>
 
     <div class="sect-label">Backup</div>
+    ${backupLine()}
     <button class="btn" data-act="export-csv"><svg viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M5 21h14"/></svg>Export CSV${bytes ? ` · ${(bytes / 1024).toFixed(1)} KB` : ''}</button>
     <div class="btn-row"><button class="btn sec" data-act="import-csv"><svg viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 21h14"/></svg>Import CSV</button></div>
 
